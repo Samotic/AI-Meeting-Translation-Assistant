@@ -1,0 +1,310 @@
+# =============================================================================
+# .gitignore — AI Meeting Translation Assistant (SENG 481, P01)
+#
+# Planned stack: React + TypeScript + Vite (frontend), Python + FastAPI (backend)
+#
+# Principles:
+#   - Never commit secrets, meeting recordings, private transcripts, local
+#     databases, or large model weights.
+#   - Keep patterns specific, so source code, documentation, test fixtures,
+#     and shared configuration are never ignored by accident.
+#   - Lockfiles (package-lock.json, pnpm-lock.yaml, yarn.lock, poetry.lock,
+#     uv.lock) are intentionally NOT ignored, so installs stay reproducible.
+#
+# Note: Git does not support comments at the end of a pattern line, so every
+# comment in this file is on its own line.
+# =============================================================================
+
+
+# -----------------------------------------------------------------------------
+# Operating systems
+# -----------------------------------------------------------------------------
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+.DocumentRevisions-V100
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.stackdump
+
+# Linux
+*~
+.directory
+.Trash-*
+
+
+# -----------------------------------------------------------------------------
+# Editors and IDEs
+# -----------------------------------------------------------------------------
+
+# VS Code: personal settings stay local. Shared extension recommendations,
+# launch configurations, and tasks may be committed if the team agrees.
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+.history/
+*.vsix
+
+# JetBrains IDEs (PyCharm, WebStorm, IntelliJ IDEA)
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Vim and Sublime Text
+*.swp
+*.swo
+*.sublime-workspace
+
+# Local settings of AI coding assistants
+.claude/settings.local.json
+
+
+# -----------------------------------------------------------------------------
+# Node.js / React / TypeScript / Vite (frontend)
+# -----------------------------------------------------------------------------
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output (Vite writes to dist/; Python source distributions also use dist/)
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Tool caches
+.vite/
+.eslintcache
+.stylelintcache
+.npm/
+vite.config.*.timestamp-*
+
+# Test coverage (Vitest)
+coverage/
+
+# Local-only overrides such as .env.local and .env.production.local
+*.local
+
+# Package manager debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+
+# -----------------------------------------------------------------------------
+# Python / FastAPI (backend)
+# -----------------------------------------------------------------------------
+
+# Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments (convention: create them as .venv/ or venv/)
+.venv/
+venv/
+env.bak/
+venv.bak/
+__pypackages__/
+
+# Packaging and build artifacts
+build/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+sdist/
+pip-wheel-metadata/
+pip-log.txt
+pip-delete-this-directory.txt
+# The "lib/" rule found in common Python templates is deliberately omitted:
+# it would also ignore frontend source folders such as frontend/src/lib/.
+
+# Testing and coverage (pytest)
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.cover
+.tox/
+.nox/
+.hypothesis/
+
+# Type checkers and linters
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+
+# Jupyter notebooks used for model experiments
+.ipynb_checkpoints/
+
+
+# -----------------------------------------------------------------------------
+# Environment variables and secrets
+# -----------------------------------------------------------------------------
+
+# Environment files contain API keys and local configuration.
+.env
+.env.local
+.env.*
+# .env.example (variable names with placeholder values only) MUST be tracked.
+!.env.example
+
+# Private keys and certificate bundles.
+# Note: *.key also matches Apple Keynote files; if a presentation must be
+# committed, add it explicitly with "git add -f".
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
+# Credential and secret files
+credentials.json
+service-account*.json
+*-service-account.json
+secrets.json
+secrets.toml
+secrets.yaml
+secrets.yml
+.secrets/
+.netrc
+
+
+# -----------------------------------------------------------------------------
+# Meeting audio (private): recordings, uploads, and temporary segments
+# -----------------------------------------------------------------------------
+# Raw meeting audio must never be committed (see README: Privacy and Security).
+# Audio files are ignored by type everywhere in the repository.
+# Exception: small, synthetic or explicitly consented test clips placed in a
+# "fixtures" directory (for example backend/tests/fixtures/audio/).
+
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.aac
+*.flac
+*.ogg
+*.oga
+*.opus
+*.webm
+*.weba
+*.aif
+*.aiff
+*.pcm
+
+!**/fixtures/**/*.wav
+!**/fixtures/**/*.mp3
+!**/fixtures/**/*.m4a
+!**/fixtures/**/*.mp4
+!**/fixtures/**/*.aac
+!**/fixtures/**/*.flac
+!**/fixtures/**/*.ogg
+!**/fixtures/**/*.oga
+!**/fixtures/**/*.opus
+!**/fixtures/**/*.webm
+!**/fixtures/**/*.weba
+!**/fixtures/**/*.aif
+!**/fixtures/**/*.aiff
+!**/fixtures/**/*.pcm
+
+
+# -----------------------------------------------------------------------------
+# Private runtime data: uploads, transcripts, and exports
+# -----------------------------------------------------------------------------
+# These paths are anchored to the repository root and to backend/ so that
+# source packages with similar names (for example under backend/app/) are not
+# affected. Update them once T06 finalizes where runtime data is written.
+
+/uploads/
+/recordings/
+/transcripts/
+/exports/
+/backend/uploads/
+/backend/recordings/
+/backend/transcripts/
+/backend/exports/
+/backend/storage/
+
+# Opt-in convention for personal test data: anything inside a folder named
+# "private" or with ".private." in its file name stays out of Git.
+private/
+*.private.*
+
+# Temporary files
+tmp/
+temp/
+.tmp/
+
+
+# -----------------------------------------------------------------------------
+# Local database files (SQLite)
+# -----------------------------------------------------------------------------
+
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
+
+# -----------------------------------------------------------------------------
+# AI model weights and caches
+# -----------------------------------------------------------------------------
+# Models are large and should be downloaded during setup (to be documented in
+# docs/setup.md), never committed.
+# There is deliberately NO bare "models/" rule: backend/app/models/ holds
+# source code (data models).
+
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.onnx
+*.gguf
+*.ggml
+*.h5
+*.tflite
+
+# Local model download and cache directories
+.cache/
+.hf_cache/
+hf_cache/
+model_cache/
+.model_cache/
+pretrained_models/
+
+
+# -----------------------------------------------------------------------------
+# Generated logs
+# -----------------------------------------------------------------------------
+
+logs/
+*.log
