@@ -1,0 +1,16 @@
+# Dialogue 1: sprint planning (about 70 seconds when read aloud)
+# Read every line in a normal voice. Do NOT read the speaker names.
+# The text after the names is the reference transcript used for WER.
+Sarah: Good morning, everyone. Let's start the sprint planning. We have one hour, so let's keep it short.
+Daniel: Sure. The main goal for this sprint is the meeting transcript page. Users should see the text with timestamps after each meeting.
+Sarah: Right. What do we still need from the backend?
+Daniel: The upload endpoint is ready. We still need to save each segment in the database and handle errors properly.
+Emma: I can take the database part. I'll add the segment table and the export to a text file.
+Sarah: Great. Daniel, can you connect the speech recognition service to the upload endpoint?
+Daniel: Yes. The service is already tested, so it should take about two days.
+Sarah: Perfect. Emma, do you see any risks?
+Emma: The only risk is the audio format from the browser. If the chunks are broken, the transcript will be empty.
+Daniel: Good point. We should test with Chrome and Safari before Friday.
+Sarah: Okay. Let's write that down as an action item. Anything else?
+Emma: No, that's all from my side.
+Sarah: Thanks, everyone. See you at the review on Friday.

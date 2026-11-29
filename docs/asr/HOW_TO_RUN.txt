@@ -1,0 +1,161 @@
+HOW TO TRY THE SPEECH RECOGNITION (ASR) PART - T04
+==================================================
+
+What it does: you give it an audio file (or speak into the microphone),
+it returns an English transcript with a timestamp for every sentence:
+
+    [00:00.9 - 00:02.0] Good morning, everyone.
+    [00:02.0 - 00:04.2] Let's start the sprint planning.
+
+Time needed: about 10 minutes. Nothing here changes any other part of the
+project. Questions: ask T04 (Kerem).
+
+Commands are shown for Windows PowerShell. On macOS/Linux use the lines
+marked "macOS/Linux". Run every command from the repository folder
+(the folder that contains README.md).
+
+
+STEP 1 - Get the T04 branch
+---------------------------
+    git fetch origin
+    git switch T04-AI-Speech-Recognition-Transcription
+
+(If you have uncommitted changes, commit or stash them first.)
+
+
+STEP 2 - Check Python (3.10 or newer, 64-bit)
+---------------------------------------------
+    python -c "import sys, struct; print(sys.version); print(struct.calcsize('P')*8, 'bit')"
+
+It must print 3.10 or higher and "64 bit".
+macOS/Linux: use python3 instead of python.
+
+
+STEP 3 - Create a virtual environment and install the packages
+---------------------------------------------------------------
+    python -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -r backend\requirements-asr.txt
+
+macOS/Linux:
+    python3 -m venv .venv
+    .venv/bin/python -m pip install -r backend/requirements-asr.txt
+
+Takes 1-3 minutes. No compiler and no system ffmpeg are needed.
+The .venv folder is ignored by git.
+
+The steps below use the Windows path .\.venv\Scripts\python.exe
+On macOS/Linux write .venv/bin/python instead, and / instead of \.
+
+
+STEP 4 - Run the tests (no internet, no key needed)
+---------------------------------------------------
+    .\.venv\Scripts\python.exe -m pytest backend\tests\asr -q
+
+Expected last line: "96 passed, 3 skipped".
+
+
+STEP 5 - Try it WITHOUT any key (mock mode)
+-------------------------------------------
+You need one audio file: record 10-30 seconds of English with your phone
+or with Windows "Ses Kaydedici / Voice Recorder" (m4a, mp3, wav, webm all
+work). Put it anywhere, e.g. C:\Users\you\Desktop\test.m4a
+
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a --provider mock
+
+Mock mode does NOT really recognise speech: it prints a fixed sentence
+with realistic timestamps. It is meant for building the UI / API /
+translation parts without a key. If the file is empty, broken or silent
+you get a clear error code instead (EMPTY_AUDIO, INVALID_AUDIO, NO_SPEECH).
+
+
+STEP 6 - Real transcription with Groq (free, no credit card)
+------------------------------------------------------------
+6a. Get your own free key:
+    - open https://console.groq.com and sign in (GitHub or Google)
+    - "API Keys" -> "Create API Key" -> copy the key (shown only once)
+    Please use your own key: the free limits are per account.
+
+6b. Create a file named exactly .env in the repository folder with these
+    3 lines (paste your key after the = sign, no spaces, no quotes):
+
+        GROQ_API_KEY=paste-your-key-here
+        ASR_PROVIDER=groq
+        ASR_FALLBACK=local
+
+    .env is ignored by git. NEVER commit it and never post the key in chat.
+
+    Windows Notepad tip: in "Save as", set "Save as type" to "All files (*.*)"
+    and the name to .env - otherwise Notepad saves it as .env.txt, which
+    is not read.
+
+6c. Run:
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a
+
+    You should see one line per sentence and a summary like
+    "Audio 74.8 s | recognition 2.8 s | RTF 0.04 | chunks 4 ok ..."
+
+    Save the transcript to a file:
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a --out transcript.txt
+
+
+STEP 7 - Microphone instead of a file (optional)
+------------------------------------------------
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py --mic
+
+Speak English, press Enter to stop. Or record a fixed time:
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py --mic --seconds 30
+
+
+STEP 8 - Offline mode without internet (optional)
+-------------------------------------------------
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a --provider local
+
+The first run downloads the local Whisper model (about 145 MB, needs
+internet once). After that it works offline. It is slower and less
+accurate than Groq; it is the automatic backup when Groq fails.
+
+
+STEP 9 - Using it from backend code (T03)
+-----------------------------------------
+    from app.services.asr import get_asr_adapter, ASRError
+
+    asr = get_asr_adapter()      # reads ASR_PROVIDER / ASR_FALLBACK / GROQ_API_KEY
+    try:
+        result = await asr.atranscribe(audio_bytes, language="en",
+                                       offset_ms=chunk_start_ms, prompt=previous_text)
+        for seg in result.segments:
+            print(seg.start_ms, seg.end_ms, seg.text)
+    except ASRError as err:
+        print(err.code.value)    # e.g. NO_SPEECH, ASR_RATE_LIMITED
+
+The module does not read .env by itself: load the settings in the app
+(e.g. python-dotenv) before calling get_asr_adapter().
+Full guide: docs/asr/integration.md
+
+
+TROUBLESHOOTING
+---------------
+"running scripts is disabled on this system"
+    Do not use Activate.ps1. Use .\.venv\Scripts\python.exe directly
+    as shown above.
+
+pip says no matching distribution for ctranslate2 / onnxruntime
+    Your Python is 32-bit or older than 3.10. Install 64-bit Python 3.10+.
+
+ASR_AUTH_FAILED: GROQ_API_KEY is not set
+    The .env file is missing, is in the wrong folder, is called .env.txt,
+    or the key line is empty. It must be in the repository folder (next
+    to README.md). With ASR_FALLBACK=local the local model is used instead.
+
+INVALID_AUDIO
+    The file could not be read. Try another file or format.
+
+NO_SPEECH
+    The recording is silent or too quiet.
+
+ASR_RATE_LIMITED
+    The free Groq quota is used up for now. Wait a minute, or use
+    --provider local. Nothing is charged.
+
+Warning about "symlinks" from huggingface_hub on Windows
+    Harmless; the local model still works.

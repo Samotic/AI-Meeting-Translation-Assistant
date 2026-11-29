@@ -1,0 +1,16 @@
+# Dialogue 3: client feedback and next steps (about 70 seconds when read aloud)
+# Read every line in a normal voice. Do NOT read the speaker names.
+# The text after the names is the reference transcript used for WER.
+Laura: Hello, and thank you for meeting with us again. We would like to hear your feedback on the demo.
+Robert: Thank you. In general, we were very happy. The transcript was accurate, and the interface was easy to use.
+Laura: That's great to hear. Was there anything you didn't like?
+Robert: Yes, two things. First, the translation sometimes changed the names of our products.
+Laura: I understand. We can add a glossary, so product names stay the same.
+Robert: That would be very helpful. Second, our managers want a short summary at the end of each meeting.
+Laura: A summary is not in the current scope, but we can discuss it for the next phase.
+Robert: Okay. How long would the glossary take?
+Laura: About one week, including testing. I'll confirm the date by email tomorrow.
+Robert: Perfect. Also, please make sure the recordings are deleted after the export.
+Laura: Of course. Privacy is a priority for us. The recordings are removed automatically.
+Robert: Good. Then I think we're done for today.
+Laura: Thank you, Robert. I'll send you the meeting notes this afternoon.
