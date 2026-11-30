@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b1020;
+  --color-surface: #111a2e;
+  --color-card: #17223a;
+  --color-card-hi: #1c2945;
+  --color-line: #26334f;
+  --color-accent: #6366f1;
+  --color-accent-hi: #818cf8;
+  --color-sky: #38bdf8;
+  --color-violet: #8b5cf6;
+  --color-ink: #f8fafc;
+  --color-muted: #94a3b8;
+  --color-danger: #f43f5e;
+  --color-success: #34d399;
+  --color-warn: #fbbf24;
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-accent) 45%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sky);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .surface-card {
+    background: linear-gradient(180deg, color-mix(in oklab, var(--color-card) 92%, white 2%), var(--color-card));
+    border: 1px solid var(--color-line);
+    border-radius: 1rem;
+  }
+  .glow-ring-sky {
+    border-color: color-mix(in oklab, var(--color-sky) 55%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-sky) 18%, transparent),
+      0 10px 40px -18px color-mix(in oklab, var(--color-sky) 70%, transparent);
+  }
+  .glow-ring-violet {
+    border-color: color-mix(in oklab, var(--color-violet) 60%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-violet) 20%, transparent),
+      0 10px 40px -18px color-mix(in oklab, var(--color-violet) 75%, transparent);
+  }
+  .app-backdrop {
+    background:
+      radial-gradient(1100px 520px at 85% -10%, color-mix(in oklab, var(--color-accent) 16%, transparent), transparent 60%),
+      radial-gradient(800px 420px at 10% 110%, color-mix(in oklab, var(--color-sky) 8%, transparent), transparent 60%),
+      var(--color-bg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
