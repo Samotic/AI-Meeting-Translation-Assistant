@@ -48,7 +48,8 @@ def format_transcript(segments: Iterable[ASRSegment], *, timestamps: bool = True
 
     ``timestamps=True``:  ``[00:00.9 - 00:02.0] Good morning, everyone.``
     ``timestamps=False``: ``Good morning, everyone.``
-    This is the input for the meeting summary (scripts/asr/summarize_meeting.py).
+    Useful for a text export. The summary service (app.services.summary)
+    takes the segments directly.
     """
     lines = []
     for seg in segments:

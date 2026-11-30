@@ -28,5 +28,6 @@ result = asr.transcribe(chunk_bytes, language="en", offset_ms=40_000, prompt=pre
 - Try it step by step (10 minutes): `docs/asr/HOW_TO_RUN.txt`
 - Integration guide (frontend rules, error codes, env variables): `docs/asr/integration.md`
 - Tests: `python -m pytest backend/tests/asr` (offline)
+- Meeting summary (also T04): `backend/app/services/summary/`
 - Dependencies: `backend/requirements-asr.txt`
 - Decision record: `docs/decisions/0001-asr-provider.md`

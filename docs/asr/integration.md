@@ -1,8 +1,10 @@
 # ASR integration guide (T04)
 
-How the other roles use the speech recognition (ASR) service. Owner: **T04**.
-Code: `backend/app/services/asr/`. Please ask T04 before editing anything in
-`backend/app/services/asr/`, `backend/tests/asr/`, `scripts/asr/` or `docs/asr/`.
+How the other roles use the speech recognition (ASR) service and the meeting
+summary service. Owner of both: **T04**.
+Code: `backend/app/services/asr/` and `backend/app/services/summary/`. Please ask
+T04 before editing anything in those folders, `backend/tests/asr/`,
+`backend/tests/summary/`, `scripts/asr/` or `docs/asr/`.
 
 ---
 
@@ -113,6 +115,9 @@ Other notes:
 The course asks for the timestamped transcript (and a summary) when the
 meeting ends. There are two ways to get there; both work with this module.
 
+Use A: it is also the flow in the project README ("Segment processing data
+flow": each uploaded segment is transcribed, translated and saved right away).
+
 | | A. Chunks transcribed as they arrive (recommended) | B. Everything transcribed after the meeting |
 |---|---|---|
 | Groq requests | 3 per minute (one per 20 s chunk) | as fast as possible, back to back |
@@ -144,8 +149,9 @@ times after the end of the chunk are dropped (`result.extra["dropped_after_end"]
 in the 25-minute test, one chunk ended in a loop of repeated, garbled sentences
 timed past its end.
 
-For the summary, `format_transcript(segments)` in `chunking.py` gives the
-plain text, one `[mm:ss.s - mm:ss.s] text` line per segment (see section 9).
+For a text export, `format_transcript(segments)` in `chunking.py` gives one
+`[mm:ss.s - mm:ss.s] text` line per segment. The summary service takes the
+segments directly (section 9).
 
 ## 2. Error codes
 
@@ -173,7 +179,8 @@ ASR_FALLBACK=local           # none | local   (local = offline Whisper when Groq
 GROQ_API_KEY=                # https://console.groq.com/keys  (never commit a real key)
 # ASR_GROQ_MODEL=whisper-large-v3-turbo
 # ASR_LOCAL_MODEL=base.en    # small.en = more accurate, slower
-# ASR_SUMMARY_MODEL=openai/gpt-oss-120b   # meeting summary prototype (section 9)
+SUMMARY_PROVIDER=groq        # groq | mock   (meeting summary, section 9; same GROQ_API_KEY)
+# SUMMARY_GROQ_MODEL=openai/gpt-oss-120b
 ```
 
 All variables: `ASR_PROVIDER`, `ASR_FALLBACK`, `GROQ_API_KEY`,
@@ -181,8 +188,9 @@ All variables: `ASR_PROVIDER`, `ASR_FALLBACK`, `GROQ_API_KEY`,
 `ASR_LOCAL_MODEL` (base.en), `ASR_LOCAL_DEVICE` (cpu),
 `ASR_LOCAL_COMPUTE_TYPE` (int8), `ASR_LOCAL_MODEL_DIR` (HF cache),
 `ASR_MOCK_TEXT`, `ASR_SILENCE_DBFS` (-50).
-Summary prototype: `ASR_SUMMARY_MODEL` (openai/gpt-oss-120b),
-`ASR_SUMMARY_TPM` (7000, tokens per minute the script allows itself).
+Summary: `SUMMARY_PROVIDER` (groq), `SUMMARY_GROQ_MODEL` (openai/gpt-oss-120b),
+`SUMMARY_TPM` (7000 tokens/minute it allows itself; free tier is 8000),
+`SUMMARY_TIMEOUT_S` (60), `SUMMARY_MAX_RETRIES` (3).
 
 **Working without a key or model:** `ASR_PROVIDER=mock` returns a fixed text
 with realistic timestamps and still validates the audio. Use it to build the
@@ -196,13 +204,14 @@ backend only (never in the frontend, never with a `VITE_` prefix).
 
 ```bash
 pip install -r backend/requirements-asr.txt   # Python 3.10+, 64-bit; prebuilt wheels only
-python -m pytest backend/tests/asr            # offline: no network, no key, no model
+python -m pytest backend/tests/asr backend/tests/summary   # offline: no network, no key, no model
 ```
 
 - T03 can include the ASR requirements in the shared file with `-r requirements-asr.txt`.
 - No system `ffmpeg` is needed (PyAV bundles it).
 - `ASR_RUN_SLOW=1` also runs the real local model (downloads base.en, ~145 MB).
-- `ASR_RUN_LIVE=1` also calls the real Groq API (needs `GROQ_API_KEY`; uses quota). Keep both off in CI.
+- `ASR_RUN_LIVE=1` also calls the real Groq API, for the ASR and the summary
+  (needs `GROQ_API_KEY`; uses quota). Keep both off in CI.
 - The tests do not need `backend/__init__.py`, `backend/app/__init__.py`,
   `pytest.ini` or a shared `conftest.py`; they keep working when those are added.
 
@@ -246,22 +255,92 @@ python scripts/asr/summarize_meeting.py t.txt --out summary.md    # summary with
 
 These are T04 test tools, not part of the app UI.
 
-## 9. Meeting summary (prototype)
+## 9. Meeting summary (T04)
 
-The course asked for a summary with headings at the end of the meeting.
-`scripts/asr/summarize_meeting.py` is a working prototype; if another team
-member owns the summary feature, their module wins and this is an example.
+The course asks for a summary with headings at the end of the meeting. The
+project README lists it as `Summary` / "Summarization and action items"
+(optional, post-MVP) with no owner; T04 owns it.
 
-- Input: the transcript from `transcribe_demo.py --out` (.txt or .json), or
-  `format_transcript(segments)` from the backend.
-- Model: Groq `openai/gpt-oss-120b`, same free `GROQ_API_KEY`, no new account.
-- Output (Markdown): `# Meeting summary`, `## Overview`, `## Topics discussed`
-  (one `###` per topic), `## Decisions`, `## Action items` (owner – task – due
-  date), `## Open questions`, with `[mm:ss]` times.
-- The model is told to use only what the transcript says and to write
-  "not stated" instead of guessing. Check names, numbers and dates anyway.
-- Free-tier limit for this model: 8,000 tokens/minute, 200,000 tokens/day
-  (30 Nov 2026). A transcript over ~9,000 characters (about 9 minutes of
-  speech) is summarised in parts and then merged, and the script waits
-  between requests to stay under the per-minute limit.
+Finished transcript in → English Markdown out, always with these headings:
+`# Meeting summary`, `## Overview`, `## Topics discussed` (one `###` per topic),
+`## Decisions`, `## Action items` (owner – task – due date, `[mm:ss]`),
+`## Open questions`. Groq `openai/gpt-oss-120b`, same free `GROQ_API_KEY`.
 
+### T03 – backend (when a session is finished)
+
+```python
+from app.services.summary import SummaryError, get_summarizer
+
+summarizer = get_summarizer()          # create once; SUMMARY_PROVIDER=groq|mock
+
+
+async def make_summary(session_id: str) -> None:      # run as a background task
+    segments = load_segments(session_id)               # rows with start_ms + original_text, in order
+    try:
+        result = await summarizer.asummarize(segments)
+    except SummaryError as err:
+        save_summary(session_id, status="failed", error_code=err.code.value)
+        return                                         # err.retryable -> offer "try again"
+    save_summary(session_id, status="ready", markdown=result.markdown, model=result.model)
+```
+
+- Call it from `POST /api/sessions/{id}/finish` as a **background task**
+  (e.g. FastAPI `BackgroundTasks`) and return at once with
+  `summary_status="generating"`. A long meeting takes minutes (below).
+- Input: `ASRSegment` objects, rows/dicts with `start_ms` and `text` or
+  `original_text`, or transcript text. Only the English original text.
+- Failures raise `SummaryError` (never an empty summary):
+
+| `error_code` | Meaning | Retry? |
+|---|---|---|
+| `EMPTY_TRANSCRIPT` | no text in the session | no |
+| `SUMMARY_FAILED` | request rejected, or empty answer | no |
+| `SUMMARY_TIMEOUT` | Groq did not answer in time | yes |
+| `SUMMARY_RATE_LIMITED` | free-tier limit; `retry_after_s` | yes, later |
+| `SUMMARY_AUTH_FAILED` | key missing or wrong | no (fix config) |
+| `SUMMARY_UNAVAILABLE` | no internet, Groq down | yes |
+
+- `result.missing_headings` should be empty; if not, the model skipped a
+  heading. Show it anyway, or log it.
+- No key yet: `SUMMARY_PROVIDER=mock` returns a summary-shaped text
+  (clearly marked "MOCK SUMMARY"), so the flow can be built without Groq.
+
+### T06 – storage, privacy
+
+The README's optional `Summary` entity fits: `session_id`, `status`
+(generating / ready / failed), `markdown`, `model`, `error_code`, `created_at`.
+Privacy: the transcript text is sent to Groq once more for the summary (the
+same third party as the ASR); deleting a session should delete its summary.
+
+### T02 – frontend
+
+Show the Markdown as it comes (headings, bullets). While `summary_status` is
+`generating`, show "Summary is being prepared"; on `failed`, show a short
+message and, if retryable, a "Try again" button. Add a note that the summary
+is AI-generated and may contain mistakes.
+
+### T05 – translation (optional)
+
+The summary is in English. Translating it to Turkish is possible with the
+translation service, like a segment; Markdown headings should stay as they are.
+
+### Timing, quality, limits
+
+- Short meeting (up to about 8 minutes of speech): 1 request, about 2-3 s.
+  Longer: cut into parts of ~9,000 characters, each part becomes notes, the
+  notes become the summary; the service waits between requests to stay under
+  the free tier's 8,000 tokens/minute (every Groq chat model has this limit,
+  30 Nov 2026), which comes to about one request per minute.
+- Measured: a 25-minute meeting took 3.2 minutes (3 parts + merge, about
+  15,400 tokens, 3 minutes of it waiting). Estimate for 60 minutes: about
+  9 requests, about 8 minutes, ~37,000 tokens; with 200,000 tokens/day that is
+  about 5 one-hour meetings per day per Groq account.
+- The model is told to use only what the transcript says. There are no
+  speaker labels, so an owner should be named only when the text says who
+  ("James, please focus on it tomorrow"); otherwise "owner not stated".
+  This is not perfect (see `docs/asr/evaluation.md`): in long meetings a task
+  was once given to the person addressed in the next line, and a few items
+  appeared twice. Recognition errors stay (e.g. "test with prompt" for
+  "test with Chrome"). Show the summary as AI-generated, to be checked.
+- Command line: `python scripts/asr/summarize_meeting.py transcript.txt`
+  (`--provider mock` without a key).

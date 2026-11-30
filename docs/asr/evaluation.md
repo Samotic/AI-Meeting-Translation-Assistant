@@ -148,22 +148,41 @@ of the chunk. Segments that start at or after the end of the audio are now
 dropped (`build_result`, `extra["dropped_after_end"]`). This is 1 chunk in 75;
 the garbled sentence inside the chunk remains a recognition error.
 
-### Meeting summary prototype (`scripts/asr/summarize_meeting.py`)
+### Meeting summary (`backend/app/services/summary`)
 
-Groq `openai/gpt-oss-120b`, checked by hand against the scripted dialogues:
+Groq `openai/gpt-oss-120b`, checked by hand against the scripted dialogues
+(final prompts; the input uses short `[mm:ss]` times):
 
-| Transcript | Requests | Time | Result |
-|---|---|---|---|
-| dialogue 1-3 (about 70 s each) | 1 each | 1.6-2.1 s | topics, decisions and tasks match the scripts (final prompt) |
-| 25-minute meeting | 4 parts + 1 merge, 22,938 tokens | 4.2 min (4.0 min waiting for the 8,000 tokens/minute limit) | complete; made with the first prompt, so it repeats the owner error below |
+| Transcript | Requests | Tokens | Time | Result |
+|---|---|---|---|---|
+| dialogue 1-3 (about 70 s each) | 1 each | ~1,100-1,300 | 2.3-2.9 s | topics, tasks and owners match the scripts |
+| 25-minute meeting (the 3 dialogues 7 times) | 3 parts + 1 merge | 15,362 | 3.2 min (3.0 min waiting for the 8,000 tokens/minute limit) | complete; see limits below |
 
-The first prompt named the wrong person once ("Daniel will add the segment
-table"; in the script Emma says it): the transcript has no speaker labels and
-the next line was "Great, Daniel." The prompt now says that names next to a
-sentence usually address someone and allows an owner only when the text says
-so; after the change the three summaries contained no wrong names (e.g.
-"James - focus on the mobile download button bug - tomorrow" is correct, the
-other owners are "not stated").
+The short `[mm:ss]` input times cut the 25-minute run from 22,938 tokens and
+4.2 minutes (first version, long times) to 15,362 tokens and 3.2 minutes.
+
+What went wrong and what was changed:
+
+1. **Wrong owner.** The first prompt wrote "Daniel will add the segment
+   table"; in the script Emma says it. The transcript has no speaker labels
+   and the next line was "Great, Daniel." The prompt now says that a name next
+   to a sentence usually addresses someone, and allows an owner only when the
+   text says so. After that, the three dialogue summaries had no wrong names
+   (e.g. "James - focus on the mobile download button bug - tomorrow").
+2. **Repeated items in long meetings.** Merging the notes of the 25-minute
+   test first listed 32 action items, the same tasks up to 4 times (the test
+   repeats the dialogues). The merge prompt now asks for each item once:
+   15 action items.
+
+Still not perfect, in the 25-minute summary:
+- one wrong owner again ("Daniel - add segment table and export", said by Emma);
+- three tasks listed twice (once with an owner, once "owner not stated");
+- two non-decisions under Decisions ("Meeting concluded for the day",
+  "Recordings are removed automatically").
+The test is a worst case (the same text 7 times), but wrong owners can also
+happen in a real meeting because nobody is labelled as speaker. The summary
+must be shown as AI-generated and checked; speaker labels (optional for the
+course) would fix the owner problem at the source.
 
 ### Microphone (`transcribe_demo.py --mic`)
 
