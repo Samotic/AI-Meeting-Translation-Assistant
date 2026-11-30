@@ -97,6 +97,83 @@ All 60 Groq requests and 30 local runs succeeded; no rate limit was hit and no f
   provider's output (e.g. "format" in dialogue 1), which suggests the reader
   skipped those words; they are still counted as errors.
 
+## Update, 30 November 2026
+
+Changes after a teammate's macOS test report and the course's request for a
+transcript and summary at the end of the meeting. Same laptop, same three
+human recordings and TTS samples as above.
+
+### Re-run with the new code: accuracy unchanged
+
+| Provider | Mode | Audio | WER before | WER now |
+|---|---|---|---|---|
+| Groq whisper-large-v3-turbo | chunked | human | 5.3% | 5.3% |
+| Groq whisper-large-v3-turbo | full | human | 3.2% | 3.2% |
+| local base.en | chunked | human | 10.6% | 10.6% |
+| local base.en | full | human | 6.4% | 6.4% |
+
+- Groq's sentence grouping moved into `segmenting.py` (shared code). Before
+  the move, 13 new tests pinned its output, and 3,000 random word lists gave
+  identical segments with the old and the new function.
+- The local fallback now also returns one segment per sentence: Whisper's own
+  segments are split at `.` `?` `!` and the time span is shared out by
+  characters. The recognised text is exactly the same as before.
+- **Rejected:** word timestamps for the local model. In 20 s chunks they made
+  faster-whisper re-decode the end of each chunk: WER 19.7% instead of 10.6%
+  (human, chunked), RTF 0.45 instead of 0.08, and repeated phrases (dialogue 2:
+  43 inserted words, e.g. "No problem." eight times). On whole files they were
+  harmless, but the app uses chunks.
+
+### A 25-minute meeting transcribed after it ends (Groq, free tier)
+
+The three recordings were joined 7 times (21 blocks, 24.9 minutes, 75 chunks
+of 20 s) and sent back to back with no pause and no fallback.
+
+| | |
+|---|---|
+| Chunks transcribed | 75 of 75 (0 failed) |
+| Time for the whole meeting | 3.5 minutes |
+| HTTP 429 (rate limit) answers | 55, each followed by one retry after 3 s that succeeded |
+| Throughput | about 20 chunks per minute = the free tier's 20 requests/minute |
+| WER over the 25 minutes | 6.1% (blocks: median ~5%, one block 37.8%, see below) |
+| Timestamps | in order, inside the audio; no drift that grows over time (block start differences of 0-3 s come from where the 20 s cuts fall) |
+
+Estimate (combined from the throughput above): a 60-minute meeting takes about
+9 minutes when transcribed after it ends; transcribing each chunk as it
+arrives uses only 3 requests per minute and is ready when the meeting ends.
+
+The 37.8% block: at 19:58-20:00 Whisper looped at the end of one chunk and
+returned repeated, garbled sentences; four of them were timed after the end
+of the chunk. Segments that start at or after the end of the audio are now
+dropped (`build_result`, `extra["dropped_after_end"]`). This is 1 chunk in 75;
+the garbled sentence inside the chunk remains a recognition error.
+
+### Meeting summary prototype (`scripts/asr/summarize_meeting.py`)
+
+Groq `openai/gpt-oss-120b`, checked by hand against the scripted dialogues:
+
+| Transcript | Requests | Time | Result |
+|---|---|---|---|
+| dialogue 1-3 (about 70 s each) | 1 each | 1.6-2.1 s | topics, decisions and tasks match the scripts (final prompt) |
+| 25-minute meeting | 4 parts + 1 merge, 22,938 tokens | 4.2 min (4.0 min waiting for the 8,000 tokens/minute limit) | complete; made with the first prompt, so it repeats the owner error below |
+
+The first prompt named the wrong person once ("Daniel will add the segment
+table"; in the script Emma says it): the transcript has no speaker labels and
+the next line was "Great, Daniel." The prompt now says that names next to a
+sentence usually address someone and allows an owner only when the text says
+so; after the change the three summaries contained no wrong names (e.g.
+"James - focus on the mobile download button bug - tomorrow" is correct, the
+other owners are "not stated").
+
+### Microphone (`transcribe_demo.py --mic`)
+
+A teammate reported on macOS that the program froze when the recording
+stopped and the recording was lost (a PortAudio / Core Audio deadlock). Now
+the WAV is written before the stream is stopped, the stop runs with a 3 s time
+limit, and a stuck stop no longer blocks the run. Tested on Windows (5 s
+recording saved, program exited in 7 s) and with a fake microphone whose stop
+never returns. **Not tested on a Mac.**
+
 ## How to reproduce
 
 ```powershell

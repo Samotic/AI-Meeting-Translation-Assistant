@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +37,29 @@ from app.services.asr.chunking import CHUNK_MS, LongTranscript, transcribe_long 
 from app.services.asr.preprocess import SAMPLE_RATE, PreparedAudio  # noqa: E402
 
 
+# How long to wait for the microphone stream to stop before giving up on it.
+STOP_TIMEOUT_S = 3.0
+# Set when the stream did not stop in time (see record_microphone).
+_STUCK_STREAM = threading.Event()
+
+
+def _stop_stream(stream) -> None:
+    try:
+        stream.stop()
+        stream.close()
+    except Exception:  # closing is best effort; the recording is already saved
+        pass
+
+
 def record_microphone(seconds: float | None) -> PreparedAudio:
+    """Record from the default microphone and save the WAV to private/recordings.
+
+    The WAV is written BEFORE the stream is stopped. On macOS, stopping a
+    PortAudio stream can deadlock inside Core Audio (reported by a teammate
+    on 30 Nov 2026, not reproduced on Windows); with the old order a freeze
+    lost the whole recording. The stop now runs in a background thread with
+    a time limit, so a stuck stop no longer blocks the transcription.
+    """
     try:
         import numpy as np
         import sounddevice as sd
@@ -49,23 +73,35 @@ def record_microphone(seconds: float | None) -> PreparedAudio:
 
     try:
         stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=callback)
+        stream.start()
     except Exception as exc:
         sys.exit(f"Could not open the microphone: {exc}")
 
-    with stream:
+    try:
         if seconds:
             print(f"Recording for {seconds:.0f} s ... speak now.")
             time.sleep(seconds)
         else:
             input("Recording ... speak now. Press Enter to stop. ")
-    samples = np.concatenate(blocks) if blocks else np.zeros(0, dtype="float32")
-    prepared = PreparedAudio(samples.astype("float32"))
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    captured = list(blocks)  # snapshot: the callback may still append
 
+    samples = np.concatenate(captured) if captured else np.zeros(0, dtype="float32")
+    prepared = PreparedAudio(samples.astype("float32"))
     rec_dir = PRIVATE_DIR / "recordings"
     rec_dir.mkdir(parents=True, exist_ok=True)
     path = rec_dir / f"mic_{datetime.now():%Y%m%d_%H%M%S}.wav"
     path.write_bytes(prepared.to_wav_bytes())
     print(f"Saved the recording to {path.relative_to(PRIVATE_DIR.parent)} (git-ignored).")
+
+    stopper = threading.Thread(target=_stop_stream, args=(stream,), daemon=True)
+    stopper.start()
+    stopper.join(STOP_TIMEOUT_S)
+    if stopper.is_alive():
+        _STUCK_STREAM.set()
+        print(f"Note: the microphone did not stop within {STOP_TIMEOUT_S:.0f} s (a known PortAudio "
+              "problem on macOS). The recording is saved; continuing without it.")
     return prepared
 
 
@@ -143,4 +179,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    code = main()
+    if _STUCK_STREAM.is_set():
+        # A stuck stream makes PortAudio's own shutdown hang as well, so skip
+        # Python's normal exit only in this case. Output is flushed first.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
+    raise SystemExit(code)

@@ -219,11 +219,19 @@ def build_result(
     """
     duration_ms = prepared.duration_ms
     segments: list[ASRSegment] = []
+    after_end = 0
     for start_s, end_s, text in raw_segments:
         text = " ".join((text or "").split())
         if not text:
             continue
-        start = min(max(int(round(float(start_s) * 1000)), 0), duration_ms)
+        raw_start = int(round(float(start_s) * 1000))
+        if raw_start >= duration_ms > 0:
+            # Starts at or after the end of the audio: cannot be speech. Seen
+            # with Groq on 30 Nov 2026 (1 of 75 chunks): Whisper looped at the
+            # end of a 20 s chunk and repeated garbled sentences timed past it.
+            after_end += 1
+            continue
+        start = min(max(raw_start, 0), duration_ms)
         end = min(max(int(round(float(end_s) * 1000)), start), duration_ms)
         segments.append(ASRSegment(start_ms=offset_ms + start, end_ms=offset_ms + end, text=text))
 
@@ -234,7 +242,7 @@ def build_result(
             provider=provider,
         )
 
-    return ASRResult(
+    result = ASRResult(
         text=" ".join(s.text for s in segments),
         segments=segments,
         language=language,
@@ -244,6 +252,9 @@ def build_result(
         provider=provider,
         model=model,
     )
+    if after_end:
+        result.extra["dropped_after_end"] = after_end
+    return result
 
 
 def is_probable_hallucination(no_speech_prob: Any, avg_logprob: Any) -> bool:

@@ -108,6 +108,45 @@ Other notes:
 - Never return `err.message` from `ASR_AUTH_FAILED` to end users; it is for logs.
   No message ever contains the API key.
 
+### After the meeting: timing and Groq limits (measured 30 Nov 2026)
+
+The course asks for the timestamped transcript (and a summary) when the
+meeting ends. There are two ways to get there; both work with this module.
+
+| | A. Chunks transcribed as they arrive (recommended) | B. Everything transcribed after the meeting |
+|---|---|---|
+| Groq requests | 3 per minute (one per 20 s chunk) | as fast as possible, back to back |
+| Free-tier limit (20 requests/min) | never reached | reached after ~20 chunks; Groq answers HTTP 429 |
+| Transcript ready | right when the meeting ends | a few minutes later |
+
+Measured for B with a 24.9-minute recording (75 chunks, `whisper-large-v3-turbo`,
+no fallback): 55 of 75 requests got HTTP 429 first; the Groq SDK waited the
+3 s Groq asked for (`retry-after`) and the retry succeeded every time. All 75
+chunks were transcribed in 3.5 minutes; 0 failed. Throughput was the free-tier
+limit of about 20 chunks per minute, so a 60-minute meeting needs about 9
+minutes in mode B. Timestamps stayed correct over the whole 25 minutes (no
+drift that grows over time). Script: `private/long_meeting.py` (not committed; results in
+`docs/asr/evaluation.md`).
+
+Free-tier limits for `whisper-large-v3-turbo` (console.groq.com/docs/rate-limits,
+30 Nov 2026; your own numbers are on the Limits page of your Groq account):
+20 requests/minute, 2,000 requests/day, 7,200 audio seconds/hour,
+28,800 audio seconds/day. Keep `ASR_GROQ_MAX_RETRIES` at 2 or more for mode B.
+
+Segments: both Groq and the local fallback return **one segment per sentence**
+(`segmenting.py`), so the transcript looks the same whichever provider
+answered. Groq: from word timestamps, split after `.` `?` `!` and after pauses
+over 1 s. Local: Whisper's own segments split at `.` `?` `!`, with the time
+span shared out by characters (inner borders are estimates). Word timestamps
+were tried for the local model and rejected: in 20 s chunks they made it about
+5x slower and repeat phrases (WER 31% instead of 9% on one recording). Segments that Whisper
+times after the end of the chunk are dropped (`result.extra["dropped_after_end"]`):
+in the 25-minute test, one chunk ended in a loop of repeated, garbled sentences
+timed past its end.
+
+For the summary, `format_transcript(segments)` in `chunking.py` gives the
+plain text, one `[mm:ss.s - mm:ss.s] text` line per segment (see section 9).
+
 ## 2. Error codes
 
 | `error_code` | Meaning | Retry? | Suggested UI text |
@@ -134,6 +173,7 @@ ASR_FALLBACK=local           # none | local   (local = offline Whisper when Groq
 GROQ_API_KEY=                # https://console.groq.com/keys  (never commit a real key)
 # ASR_GROQ_MODEL=whisper-large-v3-turbo
 # ASR_LOCAL_MODEL=base.en    # small.en = more accurate, slower
+# ASR_SUMMARY_MODEL=openai/gpt-oss-120b   # meeting summary prototype (section 9)
 ```
 
 All variables: `ASR_PROVIDER`, `ASR_FALLBACK`, `GROQ_API_KEY`,
@@ -141,6 +181,8 @@ All variables: `ASR_PROVIDER`, `ASR_FALLBACK`, `GROQ_API_KEY`,
 `ASR_LOCAL_MODEL` (base.en), `ASR_LOCAL_DEVICE` (cpu),
 `ASR_LOCAL_COMPUTE_TYPE` (int8), `ASR_LOCAL_MODEL_DIR` (HF cache),
 `ASR_MOCK_TEXT`, `ASR_SILENCE_DBFS` (-50).
+Summary prototype: `ASR_SUMMARY_MODEL` (openai/gpt-oss-120b),
+`ASR_SUMMARY_TPM` (7000, tokens per minute the script allows itself).
 
 **Working without a key or model:** `ASR_PROVIDER=mock` returns a fixed text
 with realistic timestamps and still validates the audio. Use it to build the
@@ -198,6 +240,28 @@ English only.
 python scripts/asr/transcribe_demo.py path/to/meeting.webm      # file -> timestamped transcript
 python scripts/asr/transcribe_demo.py --mic                      # microphone, Enter to stop
 python scripts/asr/evaluate.py                                    # WER / latency report
+python scripts/asr/transcribe_demo.py meeting.m4a --out t.txt     # then:
+python scripts/asr/summarize_meeting.py t.txt --out summary.md    # summary with headings
 ```
 
 These are T04 test tools, not part of the app UI.
+
+## 9. Meeting summary (prototype)
+
+The course asked for a summary with headings at the end of the meeting.
+`scripts/asr/summarize_meeting.py` is a working prototype; if another team
+member owns the summary feature, their module wins and this is an example.
+
+- Input: the transcript from `transcribe_demo.py --out` (.txt or .json), or
+  `format_transcript(segments)` from the backend.
+- Model: Groq `openai/gpt-oss-120b`, same free `GROQ_API_KEY`, no new account.
+- Output (Markdown): `# Meeting summary`, `## Overview`, `## Topics discussed`
+  (one `###` per topic), `## Decisions`, `## Action items` (owner – task – due
+  date), `## Open questions`, with `[mm:ss]` times.
+- The model is told to use only what the transcript says and to write
+  "not stated" instead of guessing. Check names, numbers and dates anyway.
+- Free-tier limit for this model: 8,000 tokens/minute, 200,000 tokens/day
+  (30 Nov 2026). A transcript over ~9,000 characters (about 9 minutes of
+  speech) is summarised in parts and then merged, and the script waits
+  between requests to stay under the per-minute limit.
+

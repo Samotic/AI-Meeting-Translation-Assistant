@@ -10,7 +10,7 @@ Owner: T04. Ask T04 before editing.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from .base import ASRAdapter, ASRError, ASRResult, ASRSegment, DEFAULT_LANGUAGE, ErrorCode
 from .preprocess import PreparedAudio, prepare_audio
@@ -36,6 +36,29 @@ def split_chunks(prepared: PreparedAudio, chunk_ms: int = CHUNK_MS) -> list[tupl
     return out
 
 
+def format_ms(ms: int) -> str:
+    """12345 -> '00:12.3'; minutes keep counting past 60 ('75:02.0')."""
+    total_s = max(ms, 0) / 1000.0
+    minutes = int(total_s // 60)
+    return f"{minutes:02d}:{total_s - minutes * 60:04.1f}"
+
+
+def format_transcript(segments: Iterable[ASRSegment], *, timestamps: bool = True) -> str:
+    """Plain text of a transcript, one segment per line.
+
+    ``timestamps=True``:  ``[00:00.9 - 00:02.0] Good morning, everyone.``
+    ``timestamps=False``: ``Good morning, everyone.``
+    This is the input for the meeting summary (scripts/asr/summarize_meeting.py).
+    """
+    lines = []
+    for seg in segments:
+        text = seg.text.strip()
+        if not text:
+            continue
+        lines.append(f"[{format_ms(seg.start_ms)} - {format_ms(seg.end_ms)}] {text}" if timestamps else text)
+    return "\n".join(lines)
+
+
 @dataclass
 class LongTranscript:
     segments: list[ASRSegment] = field(default_factory=list)
@@ -47,6 +70,9 @@ class LongTranscript:
     @property
     def text(self) -> str:
         return " ".join(s.text for s in self.segments)
+
+    def to_text(self, *, timestamps: bool = True) -> str:
+        return format_transcript(self.segments, timestamps=timestamps)
 
     @property
     def processing_ms(self) -> int:

@@ -11,8 +11,8 @@ Time needed: about 10 minutes. Nothing here changes any other part of the
 project. Questions: ask T04 (Kerem).
 
 Commands are shown for Windows PowerShell. On macOS/Linux use the lines
-marked "macOS/Linux". Run every command from the repository folder
-(the folder that contains README.md).
+marked "macOS/Linux" (full list in the MACOS section at the end). Run every
+command from the repository folder (the folder that contains README.md).
 
 
 STEP 1 - Get the T04 branch
@@ -22,13 +22,19 @@ STEP 1 - Get the T04 branch
 
 (If you have uncommitted changes, commit or stash them first.)
 
+A fresh clone opens on the repository's default branch, which may look
+almost empty. That is normal: the T04 files are only on the T04 branch.
+
 
 STEP 2 - Check Python (3.10 or newer, 64-bit)
 ---------------------------------------------
     python -c "import sys, struct; print(sys.version); print(struct.calcsize('P')*8, 'bit')"
 
 It must print 3.10 or higher and "64 bit".
-macOS/Linux: use python3 instead of python.
+Tested with Python 3.14 on Windows and Python 3.12 on macOS (Apple Silicon).
+If pip later says it cannot find ctranslate2, onnxruntime or av for your
+Python, install Python 3.12 and use that one.
+macOS/Linux: use python3 instead of python (or python3.12, see MACOS).
 
 
 STEP 3 - Create a virtual environment and install the packages
@@ -51,7 +57,7 @@ STEP 4 - Run the tests (no internet, no key needed)
 ---------------------------------------------------
     .\.venv\Scripts\python.exe -m pytest backend\tests\asr -q
 
-Expected last line: "96 passed, 3 skipped".
+Expected last line: "125 passed, 3 skipped".
 
 
 STEP 5 - Try it WITHOUT any key (mock mode)
@@ -105,6 +111,11 @@ STEP 7 - Microphone instead of a file (optional)
 Speak English, press Enter to stop. Or record a fixed time:
     .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py --mic --seconds 30
 
+The recording is saved to private\recordings\ first, then transcribed.
+You can transcribe a saved recording again like any other file (STEP 6c).
+macOS asks once for microphone permission for Terminal or VS Code: allow it
+(System Settings > Privacy & Security > Microphone).
+
 
 STEP 8 - Offline mode without internet (optional)
 -------------------------------------------------
@@ -115,7 +126,18 @@ internet once). After that it works offline. It is slower and less
 accurate than Groq; it is the automatic backup when Groq fails.
 
 
-STEP 9 - Using it from backend code (T03)
+STEP 9 - Meeting summary with headings (optional, needs the Groq key)
+--------------------------------------------------------------------
+First save a transcript (STEP 6c with --out), then:
+    .\.venv\Scripts\python.exe scripts\asr\summarize_meeting.py transcript.txt --out summary.md
+
+You get Overview, Topics discussed, Decisions, Action items and Open
+questions. It uses only what the transcript says, but it is a language
+model: check names, numbers and dates. Long meetings take longer because
+the free tier allows only a limited amount of text per minute.
+
+
+STEP 10 - Using it from backend code (T03)
 -----------------------------------------
     from app.services.asr import get_asr_adapter, ASRError
 
@@ -156,6 +178,39 @@ NO_SPEECH
 ASR_RATE_LIMITED
     The free Groq quota is used up for now. Wait a minute, or use
     --provider local. Nothing is charged.
+    The free tier allows 20 requests per minute. A long recording is sent
+    as many 20 s chunks, so for files over about 7 minutes Groq answers
+    "429" now and then; the program waits a few seconds and retries by
+    itself (a 25-minute recording took 3.5 minutes, nothing failed).
 
 Warning about "symlinks" from huggingface_hub on Windows
     Harmless; the local model still works.
+
+Warning about "unauthenticated requests" to the Hugging Face Hub, or a
+ctranslate2 tip about "mps" on a Mac
+    Harmless. The local model is public and downloads without an account,
+    and it already runs fast on the CPU.
+
+--mic stops responding after recording (seen on macOS)
+    The recording is saved before the microphone is closed, so it is not
+    lost. If the microphone does not close within 3 seconds, the program
+    says so and continues. If it still hangs, close the window and run
+    STEP 6c on the file in private/recordings/.
+
+
+MACOS (and Linux) - the same steps
+----------------------------------
+    git fetch origin
+    git switch T04-AI-Speech-Recognition-Transcription
+    brew install python@3.12             # recommended on macOS (tested)
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install -r backend/requirements-asr.txt
+    .venv/bin/python -m pytest backend/tests/asr -q
+    .venv/bin/python scripts/asr/transcribe_demo.py ~/Desktop/test.m4a --provider mock
+    .venv/bin/python scripts/asr/transcribe_demo.py ~/Desktop/test.m4a
+    .venv/bin/python scripts/asr/transcribe_demo.py --mic --seconds 30
+
+Paths use / instead of \. The .env file goes in the repository folder, as
+in STEP 6b (in TextEdit use Format > Make Plain Text, or create it with
+"nano .env" in Terminal). Voice Memos recordings (.m4a) work as input.
+

@@ -109,3 +109,26 @@ def test_real_local_model(real_speech_file):
     starts = [s.start_ms for s in out.segments]
     assert starts == sorted(starts)
     assert out.segments[-1].end_ms <= out.duration_ms
+
+
+# ------------------------------------------------ one segment per sentence
+def test_long_segment_is_split_into_sentences(monkeypatch, speech_like_wav):
+    """Like Groq: one segment per sentence. faster-whisper often returns one
+    long segment per 20 s chunk; its time span is shared out by characters."""
+    model = FakeWhisper([seg(0.0, 3.0, " Good morning. Let's start the review? Yes!")])
+    monkeypatch.setattr(local_adapter, "_load_model", lambda *a: model)
+    result = LocalWhisperAdapter().transcribe(speech_like_wav, offset_ms=20_000)
+    assert "word_timestamps" not in model.kwargs  # see segmenting.split_sentences
+    assert [s.text for s in result.segments] == ["Good morning.", "Let's start the review?", "Yes!"]
+    times = [(s.start_ms, s.end_ms) for s in result.segments]
+    assert times[0][0] == 20_000 and times[-1][1] == 23_000
+    assert all(a[1] == b[0] for a, b in zip(times, times[1:]))     # no gaps, no overlaps
+    assert result.extra["timestamp_source"] == "segments_split"
+
+
+def test_text_is_unchanged_by_the_split(monkeypatch, speech_like_wav):
+    text = " We agreed on Friday. Ali will send the notes, and Sara checks the budget. Done."
+    model = FakeWhisper([seg(0.0, 2.9, text)])
+    monkeypatch.setattr(local_adapter, "_load_model", lambda *a: model)
+    result = LocalWhisperAdapter().transcribe(speech_like_wav)
+    assert result.text == text.strip()

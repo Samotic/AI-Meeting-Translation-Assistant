@@ -6,7 +6,7 @@ Sends each chunk as 16 kHz mono WAV to Groq's OpenAI-compatible
 Word and segment timestamps are requested. Measured on 29 Nov 2026: Groq
 returns both; words carry punctuation, segments are coarse. ``_parse_response``
 accepts every shape:
-  1. ``words`` (+ ``segments``) -> one segment per sentence; words inside a
+  1. ``words`` (+ ``segments``) -> one segment per sentence (segmenting.py); words inside a
      segment flagged by no_speech_prob / avg_logprob are dropped (preferred)
   2. only ``segments``          -> used as they are, minus flagged ones
   3. only ``text``              -> one segment covering the chunk
@@ -24,6 +24,8 @@ from typing import Any, Optional
 
 from .base import ASRAdapter, ASRError, ASRResult, ErrorCode, build_result, is_probable_hallucination
 from .preprocess import PreparedAudio
+from .segmenting import get_field as _get
+from .segmenting import group_words as _group_words
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +35,6 @@ DEFAULT_MODEL = "whisper-large-v3-turbo"
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Whisper reads at most 224 prompt tokens; ~600 characters stays well below.
 MAX_PROMPT_CHARS = 600
-# When only word timestamps come back, start a new segment after a pause this long.
-_WORD_GAP_S = 1.0
 
 # Whisper copies the writing style of its prompt. Measured on 29 Nov 2026 with
 # Groq: a prompt without punctuation (e.g. a lower-case previous chunk) gives a
@@ -217,12 +217,6 @@ def _to_dict(response: Any) -> dict[str, Any]:
     return dict(getattr(response, "__dict__", {}))
 
 
-def _get(item: Any, key: str, default: Any = None) -> Any:
-    if isinstance(item, dict):
-        return item.get(key, default)
-    return getattr(item, key, default)
-
-
 def _parse_response(response: Any) -> tuple[list[tuple[float, float, str]], dict[str, Any]]:
     """Return ``(segments, extra)``; segments are (start_s, end_s, text)."""
     data = _to_dict(response)
@@ -262,29 +256,3 @@ def _parse_response(response: Any) -> tuple[list[tuple[float, float, str]], dict
     duration = data.get("duration")
     end = float(duration) if duration else 1e9  # clamped to the chunk length later
     return ([(0.0, end, text)] if text.strip() else []), extra
-
-
-def _group_words(words: list[Any]) -> list[tuple[float, float, str]]:
-    """Group word timestamps into segments at sentence ends and long pauses."""
-    out: list[tuple[float, float, str]] = []
-    cur: list[str] = []
-    seg_start = seg_end = 0.0
-    for w in words:
-        token = str(_get(w, "word", "")).strip()
-        if not token:
-            continue
-        start = float(_get(w, "start", seg_end))
-        end = float(_get(w, "end", start))
-        if cur and start - seg_end > _WORD_GAP_S:
-            out.append((seg_start, seg_end, " ".join(cur)))
-            cur = []
-        if not cur:
-            seg_start = start
-        cur.append(token)
-        seg_end = end
-        if token[-1:] in ".?!":
-            out.append((seg_start, seg_end, " ".join(cur)))
-            cur = []
-    if cur:
-        out.append((seg_start, seg_end, " ".join(cur)))
-    return out

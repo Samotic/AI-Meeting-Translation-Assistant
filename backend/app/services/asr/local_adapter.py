@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from .base import ASRAdapter, ASRError, ASRResult, ErrorCode, build_result, is_probable_hallucination
 from .preprocess import PreparedAudio
+from .segmenting import split_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,10 @@ class LocalWhisperAdapter(ASRAdapter):
                     ):
                         dropped += 1
                         continue
-                    raw.append((seg.start, seg.end, seg.text))
+                    # One segment per sentence, like Groq. Not via word
+                    # timestamps: in 20 s chunks they made faster-whisper
+                    # re-decode chunk ends (slower, many repeated words).
+                    raw.extend(split_sentences(seg.start, seg.end, seg.text))
         except ASRError:
             raise
         except Exception as exc:
@@ -127,5 +131,5 @@ class LocalWhisperAdapter(ASRAdapter):
             provider=self.name,
             model=model_name,
         )
-        result.extra.update({"timestamp_source": "segments", "dropped_segments": dropped})
+        result.extra.update({"timestamp_source": "segments_split", "dropped_segments": dropped})
         return result

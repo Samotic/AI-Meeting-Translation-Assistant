@@ -95,3 +95,18 @@ def test_whole_file_mode(audio):
     adapter = Recorder()
     transcribe_long(adapter, audio.encode(audio.tone(50.0)), chunk_ms=0)
     assert len(adapter.calls) == 1 and adapter.calls[0]["duration_ms"] == 50_000
+
+
+def test_format_transcript_with_and_without_timestamps():
+    from app.services.asr.base import ASRSegment
+    from app.services.asr.chunking import LongTranscript, format_ms, format_transcript
+
+    segs = [ASRSegment(900, 2_000, "Good morning, everyone."), ASRSegment(2_000, 2_100, "  "),
+            ASRSegment(4_515_000, 4_517_250, " Thanks. ")]
+    assert format_transcript(segs) == (
+        "[00:00.9 - 00:02.0] Good morning, everyone.\n[75:15.0 - 75:17.2] Thanks."
+    )
+    assert format_transcript(segs, timestamps=False) == "Good morning, everyone.\nThanks."
+    assert LongTranscript(segments=segs).to_text(timestamps=False) == "Good morning, everyone.\nThanks."
+    assert format_transcript([]) == ""
+    assert format_ms(0) == "00:00.0" and format_ms(-5) == "00:00.0"

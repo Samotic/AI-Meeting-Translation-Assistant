@@ -285,3 +285,33 @@ def test_audio_errors_never_reach_groq(audio):
             adapter.transcribe(bad)
         assert exc.value.code == code
     assert calls == []  # nothing was sent, no quota used
+
+
+def test_segments_timed_after_the_audio_end_are_dropped(speech_like_wav):
+    """Seen with Groq on 30 Nov 2026: at the end of a 20 s chunk Whisper looped
+    and returned repeated, garbled sentences timed after the end of the audio
+    (they showed up as zero-length lines at the chunk border). The fixture is 3 s."""
+    payload = {
+        "text": " We release on Thursday. The download button almost hasn't worked.",
+        "words": [
+            {"word": "We", "start": 0.2, "end": 0.4},
+            {"word": "release", "start": 0.4, "end": 0.8},
+            {"word": "on", "start": 0.8, "end": 0.9},
+            {"word": "Thursday.", "start": 0.9, "end": 1.5},
+            {"word": "The", "start": 3.0, "end": 3.2},
+            {"word": "download", "start": 3.2, "end": 3.6},
+            {"word": "button.", "start": 3.6, "end": 4.0},
+            {"word": "Again.", "start": 4.1, "end": 4.4},
+        ],
+    }
+    result = make_adapter(json_handler(payload)).transcribe(speech_like_wav, offset_ms=20_000)
+    assert [s.text for s in result.segments] == ["We release on Thursday."]
+    assert result.segments[0].end_ms == 21_500
+    assert result.extra["dropped_after_end"] == 2
+
+
+def test_nothing_but_text_after_the_end_is_no_speech(speech_like_wav):
+    payload = {"text": " Ghost.", "words": [{"word": "Ghost.", "start": 5.0, "end": 5.5}]}
+    with pytest.raises(ASRError) as exc:
+        make_adapter(json_handler(payload)).transcribe(speech_like_wav)
+    assert exc.value.code == ErrorCode.NO_SPEECH
