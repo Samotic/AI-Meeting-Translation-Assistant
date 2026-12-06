@@ -1,0 +1,312 @@
+HOW TO TRY THE T04 PART: SPEECH RECOGNITION (ASR) AND MEETING SUMMARY
+=====================================================================
+
+What it does:
+1. Speech recognition: you give it an audio file (or speak into the
+   microphone), it returns an English transcript with a timestamp for
+   every sentence:
+
+       [00:00.9 - 00:02.0] Good morning, everyone.
+       [00:02.0 - 00:04.2] Let's start the sprint planning.
+
+2. Meeting summary: from that transcript it writes an English summary with
+   the headings Overview, Topics discussed, Decisions, Action items and
+   Open questions.
+
+Time needed: about 10 minutes (STEP 1-6), 2 more for the summary (STEP 9).
+Nothing here changes any other part of the project. Questions: ask T04 (Kerem).
+
+Commands are shown for Windows PowerShell. On macOS/Linux use the lines
+marked "macOS/Linux" (full list in the MACOS section at the end). Run every
+command from the repository folder (the folder that contains README.md).
+
+Where things are:
+    backend/app/services/asr/       speech recognition service
+    backend/app/services/summary/   meeting summary service
+    backend/tests/asr/, backend/tests/summary/   tests
+    scripts/asr/                    the commands used below
+    docs/asr/integration.md         how T02/T03/T05/T06/T07 use it
+    docs/asr/evaluation.md          measured accuracy, speed and limits
+    private/                        your recordings and results (ignored by git)
+
+
+STEP 1 - Get the T04 branch
+---------------------------
+First time:
+    git fetch origin
+    git switch T04-AI-Speech-Recognition-Transcription
+
+Already have it from before? Just update:
+    git switch T04-AI-Speech-Recognition-Transcription
+    git pull
+
+(If you have uncommitted changes, commit or stash them first.)
+
+A fresh clone opens on the repository's default branch, which may look
+almost empty. That is normal: the T04 files are only on the T04 branch.
+
+
+STEP 2 - Check Python (3.10 or newer, 64-bit)
+---------------------------------------------
+    python -c "import sys, struct; print(sys.version); print(struct.calcsize('P')*8, 'bit')"
+
+macOS/Linux:
+    python3 -c "import sys, struct; print(sys.version); print(struct.calcsize('P')*8, 'bit')"
+
+It must print 3.10 or higher and "64 bit".
+Tested with Python 3.14 on Windows and Python 3.12 on macOS (Apple Silicon).
+If pip later says it cannot find ctranslate2, onnxruntime or av for your
+Python, install Python 3.12 and use that one (macOS: see MACOS).
+
+
+STEP 3 - Create a virtual environment and install the packages
+---------------------------------------------------------------
+    python -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -r backend\requirements-asr.txt
+
+macOS/Linux:
+    python3 -m venv .venv
+    .venv/bin/python -m pip install -r backend/requirements-asr.txt
+
+Takes 1-3 minutes. No compiler and no system ffmpeg are needed.
+The .venv folder is ignored by git. If you already have .venv from an
+earlier version, running the pip line again is enough (the summary needs
+no extra packages).
+
+The steps below use the Windows path .\.venv\Scripts\python.exe
+On macOS/Linux write .venv/bin/python instead, and / instead of \.
+
+
+STEP 4 - Run the tests (no internet, no key needed)
+---------------------------------------------------
+    .\.venv\Scripts\python.exe -m pytest backend\tests\asr backend\tests\summary -q
+
+Expected last line: "139 passed, 4 skipped".
+(The 4 skipped tests use the real local model or the real Groq API; they
+run only when asked for, see docs/asr/integration.md section 4.)
+
+
+STEP 5 - Try it WITHOUT any key (mock mode)
+-------------------------------------------
+You need one audio file: record 10-30 seconds of English with your phone
+or with Windows "Ses Kaydedici / Voice Recorder" (m4a, mp3, wav, webm all
+work). Put it anywhere, e.g. C:\Users\you\Desktop\test.m4a
+
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a --provider mock --out private\transcripts\mock.txt
+    .\.venv\Scripts\python.exe scripts\asr\summarize_meeting.py private\transcripts\mock.txt --provider mock
+
+Mock mode does NOT really recognise speech or summarise: it prints fixed
+sentences with realistic timestamps and a summary-shaped text that starts
+with "MOCK SUMMARY". It is meant for building the UI / API / translation /
+storage parts without a key. If the audio file is empty, broken or silent
+you get a clear error code instead (EMPTY_AUDIO, INVALID_AUDIO, NO_SPEECH).
+
+
+STEP 6 - Real transcription with Groq (free, no credit card)
+------------------------------------------------------------
+6a. Get your own free key:
+    - open https://console.groq.com and sign in (GitHub or Google)
+    - "API Keys" -> "Create API Key" -> copy the key (shown only once)
+    Please use your own key: the free limits are per account.
+    The same key is used for the meeting summary.
+
+6b. Create a file named exactly .env in the repository folder with these
+    3 lines (paste your key after the = sign, no spaces, no quotes):
+
+        GROQ_API_KEY=paste-your-key-here
+        ASR_PROVIDER=groq
+        ASR_FALLBACK=local
+
+    .env is ignored by git. NEVER commit it and never post the key in chat.
+
+    Windows Notepad tip: in "Save as", set "Save as type" to "All files (*.*)"
+    and the name to .env - otherwise Notepad saves it as .env.txt, which
+    is not read.
+
+6c. Run:
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a
+
+    You should see one line per sentence and a last line like
+    "Audio 74.8 s | recognition 2.8 s | RTF 0.04 | chunks 4 ok, 0 silent, 0 failed"
+
+    Save the transcript to a file (.txt, or .json with all details):
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a --out private\transcripts\test.txt
+
+    Long recordings work too (tested with 25 minutes: 3.5 minutes, nothing
+    failed). For files over about 7 minutes you may see the program wait a
+    few seconds now and then: that is the free tier's limit of 20 requests
+    per minute, and it retries by itself.
+
+
+STEP 7 - Microphone instead of a file (optional)
+------------------------------------------------
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py --mic
+
+Speak English, press Enter to stop. Or record a fixed time:
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py --mic --seconds 30
+
+The recording is saved to private\recordings\ first, then transcribed.
+You can transcribe a saved recording again like any other file (STEP 6c).
+macOS asks once for microphone permission for Terminal or VS Code: allow it
+(System Settings > Privacy & Security > Microphone).
+
+
+STEP 8 - Offline mode without internet (optional)
+-------------------------------------------------
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a --provider local
+
+The first run downloads the local Whisper model (about 145 MB, needs
+internet once). After that it works offline. It is slower and less
+accurate than Groq; it is the automatic backup when Groq fails
+(ASR_FALLBACK=local). The summary always needs internet (Groq).
+
+
+STEP 9 - Meeting summary with headings (needs the Groq key from STEP 6)
+-----------------------------------------------------------------------
+From a recording to a summary in two commands:
+    .\.venv\Scripts\python.exe scripts\asr\transcribe_demo.py C:\Users\you\Desktop\test.m4a --out private\transcripts\test.txt
+    .\.venv\Scripts\python.exe scripts\asr\summarize_meeting.py private\transcripts\test.txt --out private\transcripts\test_summary.md
+
+You get Markdown like this:
+
+    # Meeting summary
+    ## Overview
+    ...
+    ## Topics discussed
+    ### <one sub-heading per topic>
+    ## Decisions
+    ## Action items
+    - James - focus on the mobile download button bug - tomorrow [00:56]
+    - owner not stated - review the login fix - no date [00:25]
+    ## Open questions
+
+and a last line like "1 request(s) in 1 part(s), 1274 tokens, 2.9 s".
+
+- Time: a short meeting takes 2-3 seconds. A long one is summarised in
+  parts and the program waits between them ("waiting 60 s for the
+  per-minute token limit" is normal): 25 minutes took about 3 minutes.
+- It uses only what the transcript says. The transcript has no speaker
+  names, so a task gets an owner only when the text names the person;
+  otherwise "owner not stated". It is still an AI: check names, numbers
+  and dates before you share it.
+- The .json file from STEP 6c works as input too.
+- Without a key: add --provider mock (no AI, only the format).
+
+
+STEP 10 - Using it from backend code (T03)
+------------------------------------------
+Speech recognition, for every uploaded audio chunk (as soon as it arrives):
+
+    from app.services.asr import get_asr_adapter, ASRError
+
+    asr = get_asr_adapter()      # reads ASR_PROVIDER / ASR_FALLBACK / GROQ_API_KEY
+    try:
+        result = await asr.atranscribe(audio_bytes, language="en",
+                                       offset_ms=chunk_start_ms, prompt=previous_text)
+        for seg in result.segments:
+            print(seg.start_ms, seg.end_ms, seg.text)
+    except ASRError as err:
+        print(err.code.value)    # e.g. NO_SPEECH, ASR_RATE_LIMITED
+
+Summary, once when the session is finished (run it as a background task):
+
+    from app.services.summary import get_summarizer, SummaryError
+
+    summarizer = get_summarizer()    # reads SUMMARY_PROVIDER (groq | mock) / GROQ_API_KEY
+    try:
+        result = await summarizer.asummarize(segments)   # ASRSegment list or DB rows
+        print(result.markdown)
+    except SummaryError as err:
+        print(err.code.value)        # e.g. SUMMARY_RATE_LIMITED; err.retryable
+
+Neither module reads .env by itself: load the settings in the app
+(e.g. python-dotenv) before calling them.
+Full guide: docs/asr/integration.md (summary: section 9).
+
+
+TROUBLESHOOTING
+---------------
+"running scripts is disabled on this system"
+    Do not use Activate.ps1. Use .\.venv\Scripts\python.exe directly
+    as shown above.
+
+"git switch" says the branch does not exist
+    Run "git fetch origin" first (STEP 1).
+
+pip says no matching distribution for ctranslate2 / onnxruntime / av
+    Your Python is 32-bit, older than 3.10, or very new. Install 64-bit
+    Python 3.12.
+
+ModuleNotFoundError: No module named 'app' (or '_common')
+    Run the commands from the repository folder (the one with README.md),
+    exactly as written above.
+
+Tests: fewer than 139 passed
+    Check that you are on the T04 branch and ran "git pull" (STEP 1).
+
+ASR_AUTH_FAILED / SUMMARY_AUTH_FAILED: GROQ_API_KEY is not set
+    The .env file is missing, is in the wrong folder, is called .env.txt,
+    or the key line is empty. It must be in the repository folder (next
+    to README.md). For speech recognition, ASR_FALLBACK=local uses the
+    local model instead; the summary has no offline backup.
+
+INVALID_AUDIO
+    The file could not be read, or it was not found (check the path).
+    Try another file or format.
+
+NO_SPEECH
+    The recording is silent or too quiet.
+
+ASR_RATE_LIMITED
+    The free Groq quota is used up for now. Wait a minute, or use
+    --provider local. Nothing is charged.
+    The free tier allows 20 requests per minute. A long recording is sent
+    as many 20 s chunks, so for files over about 7 minutes Groq answers
+    "429" now and then; the program waits a few seconds and retries by
+    itself (a 25-minute recording took 3.5 minutes, nothing failed).
+
+SUMMARY_RATE_LIMITED
+    The free limit for the summary model was reached: 8,000 tokens per
+    minute (the program normally waits by itself) or 200,000 tokens per
+    day (about 5 one-hour meetings). Wait and run it again. Nothing is
+    charged.
+
+EMPTY_TRANSCRIPT, or "Transcript not found"
+    The transcript file is empty or the path is wrong. Make it first with
+    STEP 6c and --out.
+
+"Warning: missing headings" after a summary
+    The model left out a heading. The summary is still saved; run it again
+    if you need the full format.
+
+Warning about "symlinks" from huggingface_hub on Windows
+    Harmless; the local model still works.
+
+Warning about "unauthenticated requests" to the Hugging Face Hub, or a
+ctranslate2 tip about "mps" on a Mac
+    Harmless. The local model is public and downloads without an account,
+    and it already runs fast on the CPU.
+
+--mic stops responding after recording (seen on macOS)
+    The recording is saved before the microphone is closed, so it is not
+    lost. If the microphone does not close within 3 seconds, the program
+    says so and continues. If it still hangs, close the window and run
+    STEP 6c on the file in private/recordings/.
+
+
+MACOS (and Linux) - the same steps
+----------------------------------
+    git fetch origin
+    git switch T04-AI-Speech-Recognition-Transcription      # or: git pull
+    brew install python@3.12             # recommended on macOS (tested)
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install -r backend/requirements-asr.txt
+    .venv/bin/python -m pytest backend/tests/asr backend/tests/summary -q
+    .venv/bin/python scripts/asr/transcribe_demo.py ~/Desktop/test.m4a --provider mock
+    .venv/bin/python scripts/asr/transcribe_demo.py ~/Desktop/test.m4a --out private/transcripts/test.txt
+    .venv/bin/python scripts/asr/summarize_meeting.py private/transcripts/test.txt --out private/transcripts/test_summary.md
+    .venv/bin/python scripts/asr/transcribe_demo.py --mic --seconds 30
+
+Paths use / instead of \. The .env file goes in the repository folder, as
+in STEP 6b (in TextEdit use Format > Make Plain Text, or create it with
+"nano .env" in Terminal). Voice Memos recordings (.m4a) work as input.

@@ -1,0 +1,28 @@
+# T04 speech recognition (ASR) dependencies. Python 3.10+ (64-bit).
+# Kept separate from the shared backend/requirements.txt (owned by T03).
+# T03 can include it there with one line:   -r requirements-asr.txt
+#
+# Ranges instead of exact pins: the newest versions of av / numpy /
+# onnxruntime need Python 3.11-3.12+, and teammates may use Python 3.10.
+# pip picks the newest version that fits each Python. Every version below
+# installs from prebuilt wheels on Windows / macOS / Linux (no compiler).
+# The exact versions used for the reported results are in docs/asr/evaluation.md.
+
+# Groq API client (primary provider)
+groq>=0.30,<2
+
+# Local Whisper (offline fallback); pulls in ctranslate2, tokenizers,
+# onnxruntime (bundled Silero VAD) and huggingface-hub (model download)
+faster-whisper>=1.1,<2
+
+# Audio decoding with bundled FFmpeg (no system ffmpeg needed)
+av>=12,<20
+numpy>=1.24,<3
+
+# .env loading for scripts; WER for evaluation; microphone for the demo
+python-dotenv>=1.0,<2
+jiwer>=3.0,<5
+sounddevice>=0.4.6,<1
+
+# Tests
+pytest>=8,<10

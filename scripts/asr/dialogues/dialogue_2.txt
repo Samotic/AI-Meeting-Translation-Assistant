@@ -1,0 +1,18 @@
+# Dialogue 2: bug triage before a release (about 70 seconds when read aloud)
+# Read every line in a normal voice. Do NOT read the speaker names.
+# The text after the names is the reference transcript used for WER.
+Michael: Hi, everyone. Thanks for joining. We need to decide which bugs block the release.
+Olivia: I looked at the list this morning. There are three bugs marked as critical.
+Michael: Okay, let's go through them one by one.
+Olivia: The first one is the login problem. Some users can't sign in after they change their password.
+James: I fixed that yesterday. The fix is waiting for review.
+Michael: Good. Can someone review it today?
+Olivia: I'll do it after this meeting.
+Michael: What about the second bug?
+James: That's the slow translation. Long meetings take almost a minute to translate.
+Olivia: I think that's acceptable for now. We can improve it in the next version.
+Michael: I agree. Let's move it to the next sprint. And the last one?
+James: The download button doesn't work on mobile phones. I haven't found the cause yet.
+Michael: That one is important. James, please focus on it tomorrow.
+James: No problem. I'll send an update in the afternoon.
+Michael: Great. If it's fixed, we release on Thursday. Thanks, everyone.
