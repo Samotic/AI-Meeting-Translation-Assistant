@@ -39,8 +39,8 @@ class TranscriptSegment(Base):
         CheckConstraint("start_ms >= 0", name="start_ms_non_negative"),
         CheckConstraint("start_ms <= end_ms", name="start_ms_lte_end_ms"),
         CheckConstraint(
-            "(status = 'failed' AND error_code IS NOT NULL AND error_code <> '') "
-            "OR (status <> 'failed' AND error_code IS NULL)",
+            "(status IN ('failed', 'empty') AND error_code IS NOT NULL AND error_code <> '') "
+            "OR (status NOT IN ('failed', 'empty') AND error_code IS NULL)",
             name="failed_requires_error_code",
         ),
         Index("ix_transcript_segments_session_id", "session_id"),
@@ -65,6 +65,8 @@ class TranscriptSegment(Base):
         server_default=SegmentStatus.PENDING.value,
     )
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    asr_provider: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    mt_provider: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

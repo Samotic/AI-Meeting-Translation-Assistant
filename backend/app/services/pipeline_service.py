@@ -1,13 +1,28 @@
 import asyncio
+import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 from app.exceptions import ApiError
 from app.models.schemas import TranscriptSegment
 from app.services.contracts import InvalidAudioError, NoSpeechError, ServiceError
 
+log = logging.getLogger(__name__)
+
 FORMATS = {"audio/webm", "audio/ogg", "audio/mp4", "audio/x-m4a", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/flac", "audio/x-flac"}
 
+
 class Pipeline:
+    """One audio part: speech recognition, then translation, then storage.
+
+    Outcomes (status codes are the HTTP answer):
+      201 completed  text and translation stored
+      201 empty      silence (error_code NO_SPEECH), shown quietly
+      201 failed     speech was recognised but translation failed (error_code
+                     MT_FAILED): the original text is kept so nothing that was
+                     said is lost; sending the part again replaces it
+      4xx/5xx        recognition failed; nothing is stored, the part can be resent
+    """
+
     def __init__(self, storage, asr, translator, settings):
         self.storage, self.asr, self.translator, self.settings = storage, asr, translator, settings
 
@@ -30,13 +45,26 @@ class Pipeline:
             except Exception: raise ApiError("ASR_FAILED", "Speech recognition failed.", 502)
             if not result.text or not result.text.strip(): raise ApiError("EMPTY_RECOGNIZED_TEXT", "No speech was recognized.", 422)
             if result.start_ms < 0 or result.end_ms < result.start_ms: raise ApiError("ASR_FAILED", "Speech recognition returned invalid timestamps.", 502)
+            asr_provider = getattr(result, "provider", None) or getattr(self.asr, "name", None)
+            translation, mt_provider = None, getattr(self.translator, "name", None)
             try:
-                translation = await asyncio.wait_for(asyncio.to_thread(self.translator.translate, result.text, session.source_language, session.target_language), self.settings.timeout)
-            except TimeoutError: raise ApiError("MT_FAILED", "Translation timed out.", 504)
-            except ServiceError as exc: raise ApiError(exc.code, exc.message, exc.status)
-            except Exception: raise ApiError("MT_FAILED", "Translation failed.", 502)
-            if not isinstance(translation, str) or not translation.strip(): raise ApiError("MT_FAILED", "Translation failed.", 502)
-            segment = TranscriptSegment(segment_id=str(uuid4()), session_id=session_id, sequence_number=sequence, start_ms=result.start_ms, end_ms=result.end_ms, source_language=session.source_language, target_language=session.target_language, original_text=result.text, translated_text=translation, created_at=datetime.now(timezone.utc), provider=self.settings.mode)
+                output = await asyncio.wait_for(asyncio.to_thread(self.translator.translate, result.text, session.source_language, session.target_language), self.settings.timeout)
+                translation = output if isinstance(output, str) else getattr(output, "text", None)
+                mt_provider = getattr(output, "provider", None) or mt_provider
+            except TimeoutError:
+                log.warning("Translation timed out for part %s", sequence)
+            except Exception as exc:
+                log.warning("Translation failed for part %s (%s)", sequence, type(exc).__name__)
+            failed = not isinstance(translation, str) or not translation.strip()
+            segment = TranscriptSegment(
+                segment_id=str(uuid4()), session_id=session_id, sequence_number=sequence,
+                start_ms=result.start_ms, end_ms=result.end_ms,
+                source_language=session.source_language, target_language=session.target_language,
+                original_text=result.text, translated_text="" if failed else translation,
+                status="failed" if failed else "completed", error_code="MT_FAILED" if failed else None,
+                created_at=datetime.now(timezone.utc), provider=self.settings.mode,
+                asr_provider=asr_provider, mt_provider=None if failed else mt_provider,
+            )
             self.storage.save(segment)
             return segment
         finally:
@@ -45,6 +73,6 @@ class Pipeline:
 
     def _silent(self, session, session_id, sequence, start, duration):
         """A silent chunk is a normal outcome: the frontend shows it quietly."""
-        segment = TranscriptSegment(segment_id=str(uuid4()), session_id=session_id, sequence_number=sequence, start_ms=start, end_ms=start + duration, source_language=session.source_language, target_language=session.target_language, original_text="", translated_text="", status="empty", error_code="NO_SPEECH", created_at=datetime.now(timezone.utc), provider=self.settings.mode)
+        segment = TranscriptSegment(segment_id=str(uuid4()), session_id=session_id, sequence_number=sequence, start_ms=start, end_ms=start + duration, source_language=session.source_language, target_language=session.target_language, original_text="", translated_text="", status="empty", error_code="NO_SPEECH", created_at=datetime.now(timezone.utc), provider=self.settings.mode, asr_provider=getattr(self.asr, "name", None))
         self.storage.save(segment)
         return segment

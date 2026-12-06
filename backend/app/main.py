@@ -10,11 +10,12 @@ from app.services.adapters import MockASR, MockTranslator
 from app.services.pipeline_service import Pipeline
 from app.services.session_service import SessionService
 from app.services.storage import MemoryStorage, SafeStorage
+from app.services.summary_service import SummaryService
 from app.upload_limit import UploadLimitMiddleware
 
 log = logging.getLogger(__name__)
 
-def create_app(settings=None, storage=None, asr=None, translator=None):
+def create_app(settings=None, storage=None, asr=None, translator=None, summarizer=None, providers=None):
     settings = settings or Settings()
     if settings.mode not in {"mock", "real"}: raise ValueError("BACKEND_MODE must be mock or real")
     if settings.max_audio_bytes < 1 or settings.timeout <= 0:
@@ -27,20 +28,33 @@ def create_app(settings=None, storage=None, asr=None, translator=None):
     if settings.mode == "mock":
         asr = asr or MockASR()
         translator = translator or MockTranslator()
-    app = FastAPI(title="Meeting Translation API", version="0.1.0")
+        if summarizer is None:
+            from app.services.summary.mock_summarizer import MockSummarizer
+            summarizer = MockSummarizer()
+    app = FastAPI(title="Meeting Translation API", version="0.2.0")
     app.add_middleware(UploadLimitMiddleware, max_body_bytes=settings.max_audio_bytes + 1024 * 1024)
-    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+    if settings.rate_limit_per_minute > 0:
+        from app.security.rate_limit import RateLimitMiddleware, SlidingWindowRateLimiter
+        app.add_middleware(RateLimitMiddleware, limiter=SlidingWindowRateLimiter(max_requests=settings.rate_limit_per_minute, window_seconds=60))
+    # Added last = outermost, so error answers (e.g. 429) also carry CORS headers.
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Accept", "X-Session-Token"])
+    app.state.settings = settings
     app.state.storage = storage
-    app.state.sessions = SessionService(storage)
+    app.state.sessions = SessionService(storage, require_token=settings.require_session_token)
     app.state.pipeline = Pipeline(storage, asr, translator, settings)
+    app.state.summaries = SummaryService(storage, summarizer, settings.summary_timeout)
     app.include_router(router)
 
     @app.get("/health", tags=["health"])
     def health():
-        body = {"status": "ok", "mode": settings.mode}
+        body = {"status": "ok", "mode": settings.mode, "session_token_required": settings.require_session_token}
         if asr is not None and translator is not None and settings.mode == "real":
             body["asr"] = getattr(asr, "name", type(asr).__name__)
             body["translation"] = getattr(translator, "name", type(translator).__name__)
+        if summarizer is not None:
+            body["summary"] = getattr(summarizer, "name", type(summarizer).__name__)
+        if providers:
+            body["providers"] = providers
         return body
 
     @app.exception_handler(ApiError)
@@ -57,23 +71,83 @@ def create_app(settings=None, storage=None, asr=None, translator=None):
         return JSONResponse(status_code=500, content={"error_code": "INTERNAL_ERROR", "message": "An internal error occurred."})
     return app
 
-def create_live_app(settings=None):
+def create_live_app(settings=None, storage=None):
     """The app that `uvicorn app.main:app` serves.
 
     BACKEND_MODE=mock: labelled fake text, nothing loaded.
-    BACKEND_MODE=real (default): T04 speech recognition and T05 translation,
-    chosen by ASR_PROVIDER / MT_PROVIDER (see app/services/live_adapters.py).
+    BACKEND_MODE=real (default): T04 speech recognition, T05 translation and
+    the end-of-meeting summary, chosen by ASR_PROVIDER / MT_PROVIDER /
+    SUMMARY_PROVIDER (see app/services/live_adapters.py).
+    Meetings are stored in the T06 database (DATABASE_URL, default SQLite
+    backend/meeting_assistant.db); migrations run at start-up. Each meeting
+    needs its X-Session-Token; requests are rate-limited.
     The repository's .env is read first if present; real environment
     variables win.
     """
     _load_dotenv()
-    settings = settings or Settings()
+    from app.config import live_settings
+    from app.security.logging_filter import install_sensitive_data_filter
+
+    install_sensitive_data_filter()
+    settings = settings or live_settings()
+    if storage is None:
+        storage = open_database()
     if settings.mode != "real":
-        return create_app(settings=settings)
-    from app.services.live_adapters import build_live_adapters
+        return create_app(settings=settings, storage=storage, providers=_providers())
+    from app.services.live_adapters import build_live_adapters, build_summarizer
 
     asr, translator = build_live_adapters()
-    return create_app(settings=settings, asr=asr, translator=translator)
+    summarizer = build_summarizer()
+    return create_app(settings=settings, storage=storage, asr=asr, translator=translator,
+                      summarizer=summarizer, providers=_providers())
+
+
+BACKEND_DIR = __import__("pathlib").Path(__file__).resolve().parents[1]
+
+
+def database_url() -> str:
+    """DATABASE_URL, with a relative SQLite path taken from backend/ (not the shell's folder)."""
+    import os
+    from pathlib import Path
+    url = (os.getenv("DATABASE_URL") or "").strip() or "sqlite:///./meeting_assistant.db"
+    prefix = "sqlite:///"
+    if url.startswith(prefix) and url not in ("sqlite://", "sqlite:///:memory:"):
+        path = Path(url[len(prefix):])
+        if not path.is_absolute():
+            url = prefix + str((BACKEND_DIR / path).resolve())
+    return url
+
+
+def migrate(url: str) -> None:
+    """alembic upgrade head (without alembic.ini's logging setup)."""
+    from alembic import command
+    from alembic.config import Config
+    cfg = Config()
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    command.upgrade(cfg, "head")
+
+
+def open_database(url: str | None = None):
+    from app.db.database import create_db_engine, create_session_factory
+    from app.services.storage import DatabaseStorage
+    url = url or database_url()
+    migrate(url)
+    store = DatabaseStorage(create_session_factory(create_db_engine(url)))
+    interrupted = store.fail_interrupted_summaries()
+    if interrupted:
+        log.warning("Marked %d unfinished summaries as interrupted", interrupted)
+    return store
+
+
+def _providers():
+    """What /health tells the browser, so it can say where audio is processed."""
+    import os
+    names = {k: os.getenv(k, "").strip().lower() or None for k in
+             ("ASR_PROVIDER", "ASR_FALLBACK", "MT_PROVIDER", "MT_FALLBACK", "SUMMARY_PROVIDER", "SUMMARY_FALLBACK")}
+    body = {k.lower(): v for k, v in names.items()}
+    body["cloud"] = any((v or "").split(":")[0] == "groq" for v in names.values())
+    return body
 
 
 def _load_dotenv():

@@ -80,12 +80,33 @@ def test_handoff_and_failures():
     class Failure:
         def transcribe(self, *args): raise RuntimeError("secret")
         def translate(self, *args): raise RuntimeError("secret")
-    for asr, mt, code in [(Failure(), MT(), "ASR_FAILED"), (ASR(), Failure(), "MT_FAILED")]:
-        with TestClient(mock_app(asr=asr, translator=mt)) as c:
-            sid = create(c)
-            result = upload(c, sid)
-            assert result.status_code == 502 and result.json()["error_code"] == code and "secret" not in result.text
-            assert c.get(f"/api/sessions/{sid}/transcript").json() == []
+    # Recognition failure: nothing is stored, the part can be sent again.
+    with TestClient(mock_app(asr=Failure(), translator=MT())) as c:
+        sid = create(c)
+        result = upload(c, sid)
+        assert result.status_code == 502 and result.json()["error_code"] == "ASR_FAILED" and "secret" not in result.text
+        assert c.get(f"/api/sessions/{sid}/transcript").json() == []
+    # Translation failure: the recognised speech is kept as a failed part
+    # (MT_FAILED, no translation), and a retry of the same part replaces it.
+    flaky = {"fail": True}
+    class FlakyMT:
+        def translate(self, text, source_language, target_language):
+            if flaky["fail"]: raise RuntimeError("secret")
+            return "translated"
+    with TestClient(mock_app(asr=ASR(), translator=FlakyMT())) as c:
+        sid = create(c)
+        result = upload(c, sid)
+        assert result.status_code == 201 and "secret" not in result.text
+        body = result.json()
+        assert (body["status"], body["error_code"], body["original_text"], body["translated_text"]) == ("failed", "MT_FAILED", "actual recognized text", "")
+        stored = c.get(f"/api/sessions/{sid}/transcript").json()
+        assert [(s["status"], s["error_code"], s["original_text"]) for s in stored] == [("failed", "MT_FAILED", "actual recognized text")]
+        flaky["fail"] = False
+        retry = upload(c, sid)
+        assert retry.status_code == 201 and retry.json()["status"] == "completed"
+        stored = c.get(f"/api/sessions/{sid}/transcript").json()
+        assert [(s["status"], s["translated_text"]) for s in stored] == [("completed", "translated")]
+        assert upload(c, sid).json()["error_code"] == "DUPLICATE_SEQUENCE"  # a completed part is never replaced
 
 def test_real_unavailable():
     with TestClient(create_app(settings=Settings(mode="real"))) as c:
@@ -203,11 +224,18 @@ def test_timeout_releases_sequence(failure):
     app = create_app(settings=Settings(mode="mock", timeout=.1), asr=SlowASR(), translator=SlowMT())
     with TestClient(app) as c:
         sid = create(c)
-        for _ in range(2):
+        for _ in range(2):  # the sequence number is free again after each timeout
             response = upload(c, sid)
-            assert response.status_code == 504
-            assert response.json()["error_code"] == ("ASR_TIMEOUT" if failure == "asr" else "MT_FAILED")
-        assert c.get(f"/api/sessions/{sid}/transcript").json() == []
+            if failure == "asr":
+                assert response.status_code == 504 and response.json()["error_code"] == "ASR_TIMEOUT"
+            else:  # recognised text is kept; the part is marked failed and may be retried
+                assert response.status_code == 201
+                assert (response.json()["status"], response.json()["error_code"]) == ("failed", "MT_FAILED")
+        stored = c.get(f"/api/sessions/{sid}/transcript").json()
+        if failure == "asr":
+            assert stored == []
+        else:
+            assert [(s["status"], s["original_text"]) for s in stored] == [("failed", "speech")]
 
 
 def test_real_adapter_must_validate_audio():

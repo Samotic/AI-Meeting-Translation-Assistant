@@ -1,12 +1,13 @@
 from dataclasses import dataclass
 from typing import Protocol
-from app.models.schemas import MeetingSession, TranscriptSegment
+from app.models.schemas import MeetingSession, MeetingSummary, TranscriptSegment
 
 @dataclass
 class TranscriptionResult:
     text: str
     start_ms: int
     end_ms: int
+    provider: str | None = None  # e.g. "local:base.en"; shown with the segment
 
 class ASR(Protocol):
     # In real mode the adapter must decode/validate the audio before returning.
@@ -25,12 +26,23 @@ class ServiceError(Exception):
         super().__init__(message)
         self.code, self.message, self.status = code, message, status
 
+@dataclass
+class TranslationOutput:
+    """What a translator may return instead of a plain str, to name the provider that answered."""
+    text: str
+    provider: str | None = None
+
 class Translator(Protocol):
-    def translate(self, text: str, source_language: str, target_language: str) -> str: ...
+    def translate(self, text: str, source_language: str, target_language: str) -> "str | TranslationOutput": ...
 
 class Storage(Protocol):
     # Implementations must atomically enforce uniqueness and active status on save.
-    def create(self, session: MeetingSession) -> None: ...
+    # A stored segment with status "failed" may be replaced by a retry.
+    def create(self, session: MeetingSession, token_hash: str | None = None) -> None: ...
+    def token_hash(self, session_id: str) -> str | None: ...
+    def get_summary(self, session_id: str) -> MeetingSummary | None: ...
+    def begin_summary(self, session_id: str) -> None: ...
+    def save_summary(self, summary: MeetingSummary) -> MeetingSummary: ...
     def get(self, session_id: str) -> MeetingSession | None: ...
     def list_sessions(self) -> list[MeetingSession]: ...
     def finish(self, session_id: str) -> MeetingSession: ...

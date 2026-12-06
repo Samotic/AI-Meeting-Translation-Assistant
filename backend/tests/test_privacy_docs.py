@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from app.models import Base, MeetingSession, TranscriptSegment
+from app.models import Base, MeetingSession, MeetingSummary, TranscriptSegment
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
@@ -64,7 +64,7 @@ def test_privacy_doc_lists_every_orm_column_and_existing_traceability_files() ->
     """Every ORM column and traceability file path referenced in docs/privacy.md exists."""
     text = PRIVACY_DOC.read_text(encoding="utf-8")
 
-    for model_cls in (MeetingSession, TranscriptSegment):
+    for model_cls in (MeetingSession, TranscriptSegment, MeetingSummary):
         table = Base.metadata.tables[model_cls.__tablename__]
         for col in table.columns:
             assert f"`{col.name}`" in text, (

@@ -74,6 +74,9 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(
             "target_language",
             "status",
             "token_hash",
+            "title",
+            "started_at",
+            "duration_ms",
         }
 
         segment_cols = {
@@ -89,8 +92,31 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(
             "translated_text",
             "status",
             "error_code",
+            "asr_provider",
+            "mt_provider",
             "created_at",
         }
+
+        summary_cols = {col["name"] for col in inspector.get_columns("meeting_summaries")}
+        assert summary_cols == {
+            "session_id",
+            "status",
+            "summary_markdown",
+            "overview",
+            "key_points_json",
+            "decisions_json",
+            "action_items_json",
+            "open_questions_json",
+            "provider",
+            "model",
+            "error_code",
+            "created_at",
+            "updated_at",
+        }
+        summary_fks = inspector.get_foreign_keys("meeting_summaries")
+        assert [(fk["referred_table"], fk["options"].get("ondelete")) for fk in summary_fks] == [
+            ("meeting_sessions", "CASCADE")
+        ]
 
         fks = inspector.get_foreign_keys("transcript_segments")
         assert len(fks) == 1
@@ -128,6 +154,7 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(
         tables = set(inspector.get_table_names())
         assert "meeting_sessions" not in tables
         assert "transcript_segments" not in tables
+        assert "meeting_summaries" not in tables
     finally:
         engine.dispose()
 
@@ -307,6 +334,9 @@ def test_segment_timing_and_sequence_check_constraints(
         (SegmentStatus.PENDING, "MT_ERROR", False),
         (SegmentStatus.SUCCESS, None, True),
         (SegmentStatus.PENDING, None, True),
+        (SegmentStatus.EMPTY, "NO_SPEECH", True),
+        (SegmentStatus.EMPTY, None, False),
+        (SegmentStatus.EMPTY, "", False),
     ],
 )
 def test_failed_segment_error_code_invariant(

@@ -6,6 +6,7 @@ from app.services.storage.session_store import (
     finished,
     missing,
 )
+from app.services.storage.db_store import DatabaseStorage
 from app.services.storage.temp_audio import (
     ALLOWED_AUDIO_SUFFIXES,
     in_memory_audio_buffer,
@@ -14,6 +15,7 @@ from app.services.storage.temp_audio import (
 
 __all__ = [
     "MemoryStorage",
+    "DatabaseStorage",
     "SafeStorage",
     "finished",
     "missing",

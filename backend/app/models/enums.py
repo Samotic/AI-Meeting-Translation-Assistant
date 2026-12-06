@@ -20,3 +20,12 @@ class SegmentStatus(str, Enum):
     PENDING = "pending"
     SUCCESS = "success"
     FAILED = "failed"
+    EMPTY = "empty"  # valid audio without speech (error_code NO_SPEECH)
+
+
+class SummaryStatus(str, Enum):
+    """Generation states for an end-of-meeting AI summary."""
+
+    PENDING = "pending"
+    COMPLETED = "completed"
+    FAILED = "failed"

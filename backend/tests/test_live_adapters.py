@@ -71,7 +71,9 @@ def test_speech_and_translation_reach_the_segment():
         assert seg["original_text"] == "Good morning, everyone."
         assert seg["translated_text"] == "[MOCK TR] Good morning, everyone."
         assert (seg["start_ms"], seg["end_ms"], seg["status"]) == (40_000, 60_000, "completed")
-        assert c.get("/health").json() == {"status": "ok", "mode": "real", "asr": "fake:fake-1", "translation": "mock"}
+        assert (seg["asr_provider"], seg["mt_provider"]) == ("fake:fake-1", "mock:mock")
+        assert c.get("/health").json() == {"status": "ok", "mode": "real", "session_token_required": False,
+                                           "asr": "fake:fake-1", "translation": "mock"}
 
 
 def test_silence_is_a_quiet_empty_segment():
@@ -101,11 +103,17 @@ def test_asr_errors_keep_their_code(code, status):
 
 @pytest.mark.parametrize("code,status", [(MTErrorCode.MT_RATE_LIMITED, 429), (MTErrorCode.MT_TIMEOUT, 504),
                                          (MTErrorCode.MT_UNAVAILABLE, 503), (MTErrorCode.MT_FAILED, 502)])
-def test_translation_errors_are_retryable_mt_failed(code, status):
+def test_translation_errors_keep_the_speech_as_a_failed_part(code, status):
+    # Whatever the provider error, the recognised speech is kept and the part
+    # is marked failed with MT_FAILED (the frontend offers a retry).
     with client(mt=FailingMT(code)) as c:
-        _, _, r = upload(c)
-        assert r.status_code == status
-        assert r.json()["error_code"] == "MT_FAILED"
+        _, sid, r = upload(c)
+        assert r.status_code == 201
+        seg = r.json()
+        assert (seg["status"], seg["error_code"], seg["original_text"], seg["translated_text"]) == (
+            "failed", "MT_FAILED", "Good morning, everyone.", "")
+        assert "boom" not in r.text
+        assert [s["status"] for s in c.get(f"/api/sessions/{sid}/transcript").json()] == ["failed"]
 
 
 def test_default_providers(monkeypatch):

@@ -17,7 +17,8 @@ on the free tier: run it as a background task. Full guide: docs/asr/integration.
 
 Environment variables (this module does NOT read .env itself):
 
-    SUMMARY_PROVIDER     groq | mock                 (default: groq)
+    SUMMARY_PROVIDER     groq | local | mock         (default: groq)
+    SUMMARY_FALLBACK     optional second provider used when the first fails (e.g. local)
     GROQ_API_KEY         required for groq (the same key as the ASR)
     SUMMARY_GROQ_MODEL   default openai/gpt-oss-120b
     SUMMARY_TPM          tokens per minute to allow itself (default 7000; free tier is 8000)
@@ -54,18 +55,31 @@ __all__ = [
     "transcript_lines",
 ]
 
-PROVIDERS = ("groq", "mock")
+PROVIDERS = ("groq", "local", "mock")
 
 
-def get_summarizer(provider: Optional[str] = None) -> Summarizer:
-    """Return the configured summarizer ("groq", "mock" or "groq:<model>")."""
-    spec = (provider or os.getenv("SUMMARY_PROVIDER") or "groq").strip()
+def get_summarizer(provider: Optional[str] = None, fallback: Optional[str] = None) -> Summarizer:
+    """Return the configured summarizer ("groq", "local", "mock" or "groq:<model>"),
+    wrapped with SUMMARY_FALLBACK when one is set (integration branch)."""
+    primary = _one(provider or os.getenv("SUMMARY_PROVIDER") or "groq")
+    second = (fallback if fallback is not None else os.getenv("SUMMARY_FALLBACK", "")).strip()
+    if second and second.lower() not in ("none", primary.name):
+        from .fallback_summarizer import FallbackSummarizer
+        return FallbackSummarizer(primary, _one(second))
+    return primary
+
+
+def _one(spec: str) -> Summarizer:
+    spec = spec.strip()
     name, _, model = spec.partition(":")
     name = name.lower()
     if name == "groq":
         from .groq_summarizer import GroqSummarizer
 
         return GroqSummarizer(model=model or None)
+    if name == "local":
+        from .local_summarizer import LocalSummarizer
+        return LocalSummarizer()
     if name == "mock":
         from .mock_summarizer import MockSummarizer
 

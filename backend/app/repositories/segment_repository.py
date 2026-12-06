@@ -38,18 +38,18 @@ class SegmentRepository:
         status: SegmentStatus,
         error_code: str | None,
     ) -> str | None:
-        """Enforce failed <-> non-empty error_code invariant before DB flush."""
-        if status == SegmentStatus.FAILED:
+        """Enforce failed/empty <-> non-empty error_code invariant before DB flush."""
+        if status in (SegmentStatus.FAILED, SegmentStatus.EMPTY):
             cleaned = (error_code or "").strip()
             if not cleaned:
                 raise SegmentValidationError(
-                    "error_code must be a non-empty string when segment status is 'failed'."
+                    "error_code must be a non-empty string when segment status is 'failed' or 'empty'."
                 )
             return cleaned
 
         if error_code is not None:
             raise SegmentValidationError(
-                "error_code must be None unless segment status is 'failed'."
+                "error_code must be None unless segment status is 'failed' or 'empty'."
             )
         return None
 

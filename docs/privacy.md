@@ -8,28 +8,38 @@ This document describes the technical data-protection, access-control, retention
 
 ## 1. Microphone Permission and User Notice
 
-Before requesting browser microphone permission, the frontend UI (R2) should clearly inform the user that the microphone is used only to capture audio chunks during an active meeting session, that raw audio is never stored persistently on the server, and that the session can be permanently deleted at any time after transcription.
+Before the browser asks for microphone permission, the Live Meeting page shows a privacy notice (`frontend/src/components/PrivacyNotice.tsx`). The user must tick "I understand" before **Start meeting** is enabled. The notice says:
 
-> **Current Repository State:** This repository currently contains only backend (FastAPI) components; the React + TypeScript + Vite frontend (R2) will be integrated separately. Ready-to-use Turkish and English UI notice copy for R2 is provided in [Section 11](#11-short-frontend-r2-privacy-notice-copy-tr--en).
+- the microphone is used only while a meeting is being recorded;
+- where speech recognition, translation and the summary run. This comes from the backend's `/health` answer. When any provider is Groq, it says that audio and text are sent to Groq's cloud service;
+- that raw audio is not stored by this application, and that the transcript, translation and summary are stored in the backend database until the user deletes the meeting (or the retention purge runs);
+- that the meeting can be deleted at any time from History or the meeting page.
+
+The same information is on the Settings page (Privacy section). The browser asks for the microphone only after **Start meeting** is pressed, never on page load. Ready-to-use Turkish and English copy is in [Section 11](#11-short-frontend-r2-privacy-notice-copy-tr--en).
 
 ---
 
-## 2. Processing Location (ASR and MT — To Be Completed by R4 / R5)
+## 2. Processing Location (ASR, MT and Summary)
 
-In the backend configuration (`backend/app/core/config.py`), `ASR_PROVIDER` and `MT_PROVIDER` default to `"local"` (when any provider other than `local` or `mock` is selected, `ASR_API_KEY` / `MT_API_KEY` is required at startup). The current `POST /api/sessions/{id}/segments` endpoint (`backend/app/api/sessions.py`) reads uploaded audio chunks strictly inside `in_memory_audio_buffer` and releases them immediately; it does not currently invoke an external ASR or MT service directly.
+> The original placeholders (`TBD — R4`, `TBD — R5`) are now filled in from the integrated code on `integration/final-live-meeting-mvp`. Provider terms (retention, training, region) are the provider's own statements. This project has **not** audited them; read them before using real meeting data.
 
-Once speech recognition (R4) and machine translation (R5) services are connected, the responsible team members must complete the table below:
+The served app (`backend/app/main.py`, `create_live_app`) picks providers from environment variables at start-up (`backend/app/services/live_adapters.py`). With **no** `GROQ_API_KEY`, everything runs on the computer that runs the backend. With a key and no explicit setting, Groq is used first and the local model is the fallback. `GET /health` reports the active choice (`providers.cloud` is `true` when any Groq provider is configured), and the frontend shows it before recording.
 
-| Component | Provider / Model | Processing Location | Data Transfer Region | Third-Party Retention / Training Policy | Transport Security |
+| Component | Provider / Model | Processing Location | Data Sent | Third-Party Retention / Training | Transport |
 | --- | --- | --- | --- | --- | --- |
-| **ASR (Speech -> Text, R4)** | `[TBD — R4 to complete]` | `[TBD — R4: Local server / 3rd-party API?]` | `[TBD — R4: Country / Cloud region]` | `[TBD — R4: Does the provider retain audio/text or use it for model training?]` | `[TBD — R4: TLS / API key verification]` |
-| **MT (Translation, R5)** | `[TBD — R5 to complete]` | `[TBD — R5: Local model / 3rd-party API?]` | `[TBD — R5: Country / Cloud region]` | `[TBD — R5: Does the provider log text or use it for training?]` | `[TBD — R5: TLS / API key verification]` |
+| **ASR (R4)**, `ASR_PROVIDER` | `local`: faster-whisper (Whisper `base`/`base.en`), or `groq`: `whisper-large-v3-turbo` | `local`: the backend machine. `groq`: Groq cloud API (outside this machine) | `groq`: each audio part (about 5-10 s) | Governed by Groq's terms and privacy policy; not verified by this project | HTTPS (Groq SDK), key from the `GROQ_API_KEY` env var on the backend only |
+| **MT (R5)**, `MT_PROVIDER` | `local`: OPUS-MT (Helsinki-NLP tc-big en↔tr, CTranslate2), or `groq`: chat model | `local`: the backend machine. `groq`: Groq cloud API | `groq`: the recognised text of each part | As above | As above |
+| **Summary (R4)**, `SUMMARY_PROVIDER` | `local`: Qwen2.5-1.5B-Instruct (int8, CTranslate2), or `groq`: `openai/gpt-oss-120b` | `local`: the backend machine. `groq`: Groq cloud API | `groq`: the whole transcript text, once, when the user asks for the summary | As above | As above |
+
+The `mock` providers (`BACKEND_MODE=mock`) send nothing anywhere and produce text visibly labelled as fake. The browser never talks to Groq directly, and the key is never sent to the browser.
 
 ---
 
 ## 3. What Data Is Stored / Not Stored
 
-### Data Stored in the Database (`MeetingSession` and `TranscriptSegment`)
+### Data Stored in the Database (`MeetingSession`, `TranscriptSegment` and `MeetingSummary`)
+
+The served app stores meetings in this database (`DATABASE_URL`, default SQLite file `backend/meeting_assistant.db`, git-ignored). Migrations run automatically at start-up.
 
 | Table | Column | Content / Purpose |
 | --- | --- | --- |
@@ -40,6 +50,9 @@ Once speech recognition (R4) and machine translation (R5) services are connected
 | `meeting_sessions` | `target_language` | Allowed target language code (`ALLOWED_LANGUAGES`, default `en` / `tr`) |
 | `meeting_sessions` | `status` | Session lifecycle state (`created`, `active`, `finished`, `deleted`) |
 | `meeting_sessions` | `token_hash` | SHA-256 hex digest of the session ownership token (`String(64)`) |
+| `meeting_sessions` | `title` | Optional meeting title typed by the user (nullable, max 200 characters) |
+| `meeting_sessions` | `started_at` | UTC timestamp when recording started (nullable) |
+| `meeting_sessions` | `duration_ms` | Recorded length in milliseconds, set when the meeting ends (nullable) |
 | `transcript_segments` | `id` | Non-predictable UUIDv4 segment identifier (`String(36)`) |
 | `transcript_segments` | `session_id` | Foreign key referencing `meeting_sessions.id` (`ON DELETE CASCADE`) |
 | `transcript_segments` | `sequence_number` | Atomically incremented per-session sequence number starting at `1` (`UNIQUE(session_id, sequence_number)`) |
@@ -47,13 +60,28 @@ Once speech recognition (R4) and machine translation (R5) services are connected
 | `transcript_segments` | `end_ms` | Segment end offset in milliseconds (`start_ms <= end_ms`) |
 | `transcript_segments` | `original_text` | Source-language ASR output text (nullable) |
 | `transcript_segments` | `translated_text` | Target-language MT output text (nullable) |
-| `transcript_segments` | `status` | Segment processing status (`pending`, `success`, `failed`) |
-| `transcript_segments` | `error_code` | Error code for `failed` segments (required when `failed`; `NULL` otherwise) |
+| `transcript_segments` | `status` | Segment processing status (`pending`, `success`, `failed`, `empty` = silence) |
+| `transcript_segments` | `error_code` | Error code for `failed` and `empty` segments (e.g. `MT_FAILED`, `NO_SPEECH`); `NULL` otherwise |
+| `transcript_segments` | `asr_provider` | Which speech recogniser produced the text, e.g. `local:base.en` (nullable) |
+| `transcript_segments` | `mt_provider` | Which translator produced the translation (nullable) |
 | `transcript_segments` | `created_at` | UTC timestamp when the segment was persisted |
+| `meeting_summaries` | `session_id` | Primary key and foreign key referencing `meeting_sessions.id` (`ON DELETE CASCADE`) |
+| `meeting_summaries` | `status` | `pending`, `completed` or `failed` |
+| `meeting_summaries` | `summary_markdown` | The AI summary text as Markdown (nullable) |
+| `meeting_summaries` | `overview` | Overview paragraph of the summary (nullable) |
+| `meeting_summaries` | `key_points_json` | Topics discussed with their points, JSON text (nullable) |
+| `meeting_summaries` | `decisions_json` | Decisions, JSON text (nullable) |
+| `meeting_summaries` | `action_items_json` | Action items, JSON text (nullable) |
+| `meeting_summaries` | `open_questions_json` | Open questions, JSON text (nullable) |
+| `meeting_summaries` | `provider` | Which summarizer wrote it (`groq`, `local`, `mock`) |
+| `meeting_summaries` | `model` | Model name used (nullable) |
+| `meeting_summaries` | `error_code` | Error code when `failed` (e.g. `SUMMARY_TIMEOUT`); `NULL` otherwise |
+| `meeting_summaries` | `created_at` | UTC timestamp when the summary was first requested |
+| `meeting_summaries` | `updated_at` | UTC timestamp of the last change |
 
 ### Data Not Stored
 
-- **Raw audio:** The database schema contains no audio path or blob columns. `POST /api/sessions/{id}/segments` holds audio strictly inside the in-memory `in_memory_audio_buffer` context manager and closes it on block exit. For workflows requiring a temporary file, `temporary_audio_file` creates a private file in the OS temp directory and deletes it via `unlink(missing_ok=True)` in a `finally` block even if an exception occurs.
+- **Raw audio:** The database schema contains no audio path or blob columns. In the served app, `POST /api/sessions/{id}/segments` (`backend/app/services/pipeline_service.py`) reads each part into memory, passes the bytes to speech recognition, and drops them when the request ends. The browser keeps a failed part's audio in memory only so that **Retry** can resend it, and drops it when the page is left. `POST /api/sessions/{id}/segments` holds audio strictly inside the in-memory `in_memory_audio_buffer` context manager and closes it on block exit. For workflows requiring a temporary file, `temporary_audio_file` creates a private file in the OS temp directory and deletes it via `unlink(missing_ok=True)` in a `finally` block even if an exception occurs.
 - **Plaintext `session_token`:** Returned once to the caller in the `POST /api/sessions` response; only its SHA-256 `token_hash` is persisted, and no subsequent response (including `GET /api/sessions/{id}`) ever returns the token or hash.
 - **Exported files (`txt`, `md`, `json`, `srt`):** `GET /api/sessions/{id}/export` never writes files to server disk; output is streamed directly from memory via `StreamingResponse` with `Cache-Control: no-store`.
 - **User accounts and persistent IP logs:** There are no user tables or identity profiles. Client IP addresses are never written to the database; they are held transiently in memory inside `SlidingWindowRateLimiter` solely as rate-limiting bucket keys (`ip:<host>`).
@@ -79,7 +107,8 @@ Once speech recognition (R4) and machine translation (R5) services are connected
 The client that created a session can permanently delete the session and all associated transcript segments at any time by passing the `session_token` received from `POST /api/sessions` in the `X-Session-Token` HTTP header:
 
 - **Endpoint:** `DELETE /api/sessions/{session_id}` (`backend/app/api/sessions.py`)
-- **Authorization:** `require_session_owner` (`backend/app/api/dependencies.py`) verifies `X-Session-Token` against `token_hash` in constant time (`hmac.compare_digest`). Missing or invalid tokens return `403 SESSION_FORBIDDEN`.
+- **Authorization:** in the served app, `authorized` (`backend/app/dependencies.py`) checks `X-Session-Token` against `token_hash` with `verify_session_token` (constant time, `hmac.compare_digest`) on **every** `/api/sessions/{id}` route: read, transcript, upload, finish, summary and delete. Missing or invalid tokens return `403 SESSION_FORBIDDEN`. T06's standalone app (`backend/app/main_secure.py`) keeps `require_session_owner` (`backend/app/api/dependencies.py`) for its own tests.
+- **In the UI:** the browser keeps each meeting's token in `localStorage` (this browser only). History lists only the meetings this browser holds tokens for (`POST /api/sessions/lookup`), and **Delete** on History or the meeting page calls this endpoint. `GET /api/sessions` (list everything) is disabled (`403 LISTING_DISABLED`) while tokens are required.
 - **Deletion behavior:**
   - The first valid request permanently deletes the session and all segments via `ON DELETE CASCADE` (with `PRAGMA foreign_keys=ON` enabled on SQLite connections) and returns `204 No Content`.
   - A second request with the same `session_id` and token returns `404 SESSION_NOT_FOUND` because the resource no longer exists.
@@ -90,7 +119,7 @@ The client that created a session can permanently delete the session and all ass
     "http://localhost:8000/api/sessions/<session_id>"
   ```
 
-> **Note:** If a client loses its `session_token`, it cannot manually delete the session via the API; once finished, the session will still be deleted by `purge_expired` after `RETENTION_DAYS`.
+> **Note:** If a client loses its `session_token` (for example by clearing browser data), it cannot delete the session via the API. Once finished, the session is still deleted by `purge_expired` after `RETENTION_DAYS`. Deleting a meeting also deletes its summary (`ON DELETE CASCADE`).
 
 ---
 
@@ -102,7 +131,7 @@ The client that created a session can permanently delete the session and all ass
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Replace `APP_SECRET_KEY` in `.env` with a local secret. When selecting an external ASR/MT provider (`ASR_PROVIDER` or `MT_PROVIDER` set to anything other than `local` or `mock`), configure `ASR_API_KEY` / `MT_API_KEY`.
+2. Optional: put a Groq key in `GROQ_API_KEY` in `.env` (backend only; the frontend never receives it and no `VITE_*` variable holds a key). Replace `APP_SECRET_KEY` in `.env` with a local secret. When selecting an external ASR/MT provider (`ASR_PROVIDER` or `MT_PROVIDER` set to anything other than `local` or `mock`), configure `ASR_API_KEY` / `MT_API_KEY`.
 3. At startup (`backend/app/core/config.py`), if a required secret is missing, the backend halts immediately with `ConfigurationError`. `SecretStr`, `masked_database_url()`, and `__repr_args__()` keep API keys and database passwords redacted in `str(settings)`, `repr(settings)`, and `public_summary()`.
 
 ### Staging and Production Rules
@@ -180,12 +209,12 @@ If an API key, database password, or `.env` file is accidentally committed, **de
 
 ## 7. Logging and Error Response Policy
 
-- **Sensitive data filter (`SensitiveDataFilter`):** `create_app()` invokes `install_sensitive_data_filter()`, attaching `SensitiveDataFilter` to the root, `app` (and child loggers), and `uvicorn` loggers/handlers (`backend/app/security/logging_filter.py`).
+- **Sensitive data filter (`SensitiveDataFilter`):** both the served app (`create_live_app()` in `backend/app/main.py`) and T06's standalone `create_app()` invoke `install_sensitive_data_filter()`, attaching `SensitiveDataFilter` to the root, `app` (and child loggers), and `uvicorn` loggers/handlers (`backend/app/security/logging_filter.py`).
   - Extra fields such as `original_text`, `translated_text`, `session_token`, `token`, `token_hash`, `authorization`, `x_session_token`, `audio`, `audio_bytes`, `raw_audio`, `api_key`, `app_secret_key`, `asr_api_key`, `mt_api_key`, and `password` are overwritten with `[REDACTED]`.
   - Any `bytes` / `bytearray` / `memoryview` values in log arguments are replaced with `<redacted-bytes len=N>`.
   - Formatted messages are regex-sanitized to redact `Authorization: Bearer ...`, `X-Session-Token: ...`, sensitive `key=value` pairs, and URL credentials (`://<user>:<password>@host`).
 - **Allowed log metadata:** Only operational metadata (`session_id`, `segment_id`, `sequence_number`, `status`, `error_code`, `method`, `path`, `duration_ms`, `format`, `srt_track`, `segment_count`, `purged_count`, `cutoff`) is logged.
-- **Standard error responses:** `backend/app/api/error_handlers.py` formats all HTTP and domain errors as `{"error_code": ..., "message": ...}`. Unhandled `500` errors return only `INTERNAL_SERVER_ERROR` with a generic message; stack traces and internal paths are never exposed to clients.
+- **Standard error responses:** the served app (`backend/app/main.py`) and `backend/app/api/error_handlers.py` format all HTTP and domain errors as `{"error_code": ..., "message": ...}`. Unhandled `500` errors return only `INTERNAL_SERVER_ERROR` with a generic message; stack traces and internal paths are never exposed to clients.
 
 ---
 
@@ -196,6 +225,8 @@ If an API key, database password, or `.env` file is accidentally committed, **de
 | **Meeting transcripts and session metadata** (`MeetingSession`, `TranscriptSegment`) | Unauthorized party who learns or guesses `session_id` reads transcripts, appends segments, finishes, or deletes the session (IDOR) | Unpredictable UUIDv4 `session_id` + high-entropy `session_token` (`X-Session-Token` header) issued at creation. Only SHA-256 `token_hash` is persisted in DB and verified via constant-time `hmac.compare_digest`; missing/wrong tokens return `403 SESSION_FORBIDDEN`. |
 | **`session_token` ownership secret** | Database leak compromising active sessions, or token leakage via logs/responses | Plaintext token is returned only once by `POST /api/sessions`; never returned by `GET /api/sessions/{id}` or any other route; DB stores SHA-256 hash; `SensitiveDataFilter` redacts tokens from logs. |
 | **Raw audio** (`UploadFile` audio chunks) | Persistent disk accumulation of audio recordings, memory exhaustion (DoS) via oversized uploads, or invalid file types | Raw audio is never persisted to disk/DB (`in_memory_audio_buffer` processes in memory and closes; `temporary_audio_file` unlinks in `finally`). Enforces `MAX_UPLOAD_MB` (`413`), `MAX_SEGMENT_DURATION_MS` (`422`), non-empty check (`400`), and audio MIME allowlist (`415`). |
+| **Transcript text sent to a cloud provider** | Meeting audio/text leaves the machine without the user knowing | Groq is used only when `GROQ_API_KEY` is set on the backend; `/health` reports it and the privacy notice says so before recording. Without a key, all processing is local. |
+| **AI summary** | Summary invents decisions or owners that were not said | Prompts instruct "use only the transcript" and "None stated." when absent; the UI labels the summary as AI-generated with its provider/model; failures are stored as `failed` with an error code, never as fake text. |
 | **API availability and abuse** | High-volume request flooding from a single IP or targeting a single session | `RateLimitMiddleware` (`SlidingWindowRateLimiter`) enforces sliding-window limits per client IP (`ip:...`) and per session (`session:...`), returning `429 RATE_LIMIT_EXCEEDED` with `Retry-After`. |
 | **Cross-origin browser access (CORS)** | Unauthorized third-party websites calling the API from a user's browser | `CORSMiddleware` restricts origins to `CORS_ORIGINS`, methods to `GET, POST, DELETE, OPTIONS`, headers to `Content-Type, X-Session-Token`, and exposes only `Content-Disposition`. Wildcard `*` fails startup with `ConfigurationError`. |
 | **Application logs and error responses** | Leakage of transcript text, API keys, audio bytes, or internal stack traces in logs or HTTP responses | `SensitiveDataFilter` redacts sensitive fields, headers, and `bytes` arguments. `error_handlers.py` normalizes errors to `{"error_code", "message"}` and hides internal tracebacks on `500`. |
@@ -217,7 +248,9 @@ Because this is a university coursework MVP, the following technical limitations
 7. **SQLite `VACUUM` and external backups:** Logical `DELETE` removes rows, but freed pages inside an SQLite file remain until `VACUUM` runs; external database backups retain deleted data until backup rotation expires.
 8. **Single-process in-memory rate limiter:** `SlidingWindowRateLimiter` resets on process restart, is not shared across multiple worker processes/replicas, and sees proxy IPs unless trusted forwarded headers are handled at the proxy boundary.
 9. **Regex-based log filter scope:** `SensitiveDataFilter` redacts known key names, headers, and `bytes` args; if a developer logs raw transcript text as an unlabeled free-form string, regex alone cannot distinguish it from ordinary prose (mitigated via code review and `docs/privacy-checklist.md`).
-10. **R4 / R5 and R2 integration pending:** External ASR/MT processing details ([Section 2](#2-processing-location-asr-and-mt--to-be-completed-by-r4--r5)) and frontend UI notices must be finalized when those components are integrated.
+10. **Cloud providers:** When Groq is enabled, audio parts and transcript text are processed by Groq under Groq's own terms, which this project has not audited ([Section 2](#2-processing-location-asr-mt-and-summary)).
+11. **Browser-held tokens:** Meeting tokens live in the browser's `localStorage`. Anyone with access to that browser profile can open those meetings; clearing browser data loses access (the retention purge still applies).
+12. **AI output quality:** Speech recognition, translation and the summary can be wrong. The offline summary model is small (1.5B parameters) and less precise than the Groq model.
 
 ---
 
@@ -234,13 +267,15 @@ Because this is a university coursework MVP, the following technical limitations
 | In-memory streaming export & `[çeviri başarısız]` marker | `backend/app/services/export/transcript_exporter.py`, `backend/app/api/sessions.py` | `backend/tests/test_export.py` |
 | Sensitive log filter & stack-trace-free error responses | `backend/app/security/logging_filter.py`, `backend/app/api/error_handlers.py` | `backend/tests/test_security_controls.py`, `backend/tests/test_retention_and_deletion.py` |
 | Secret validation & commit hygiene | `backend/app/core/config.py`, `.gitignore`, `.env.example`, `.pre-commit-config.yaml` | `backend/tests/test_settings_and_secrets.py`, `backend/tests/test_synthetic_dataset.py` |
+| Live meeting storage in the database (restart-safe) | `backend/app/services/storage/db_store.py`, `backend/app/models/meeting_summary.py`, `backend/app/main.py` | `backend/tests/test_live_persistence.py` |
+| Per-meeting token on every live route, history lookup | `backend/app/dependencies.py`, `backend/app/services/session_service.py` | `backend/tests/test_live_persistence.py` |
 | Legally safe test data & consent protocol | `data/README.md`, `data/samples/synthetic_meeting_en_tr.json`, `docs/consent-and-recording-protocol.md` | `backend/tests/test_synthetic_dataset.py` |
 
 ---
 
 ## 11. Short Frontend (R2) Privacy Notice Copy (TR & EN)
 
-The localized UI strings below are ready for R2 to display before microphone access, inside the active session view, and on export/delete controls (`[R4/R5: ...]` should be filled in once the ASR/MT provider choice is finalized):
+The localized UI strings below are ready for R2 to display before microphone access, inside the active session view, and on export/delete controls (the processing location shown in the UI follows the backend's `/health` answer):
 
 ### Before Requesting Microphone Permission
 
@@ -253,10 +288,10 @@ The localized UI strings below are ready for R2 to display before microphone acc
 ### Active Session Privacy Notice
 
 - **TR:**
-  > Bu oturumdaki transkript ve çeviri metinleri yalnızca bu tarayıcıya verilen gizli oturum anahtarıyla erişilebilir. Konuşma tanıma ve çeviri işlemi **`[R4/R5: yerel sunucuda / seçilen 3. parti API üzerinde]`** yürütülür; ham ses saklanmaz. Oturum bitirildikten sonra kayıtlar varsayılan olarak 7 gün içinde silinir veya **Oturumu Sil** ile hemen kalıcı olarak kaldırılabilir.
+  > Bu oturumdaki transkript ve çeviri metinleri yalnızca bu tarayıcıya verilen gizli oturum anahtarıyla erişilebilir. Konuşma tanıma ve çeviri işlemi **yerel sunucuda** yürütülür (Groq anahtarı tanımlıysa: **Groq bulut hizmetinde**); ham ses saklanmaz. Oturum bitirildikten sonra kayıtlar varsayılan olarak 7 gün içinde silinir veya **Oturumu Sil** ile hemen kalıcı olarak kaldırılabilir.
 
 - **EN:**
-  > Transcript and translation text in this session can only be accessed with the session token issued to this browser. Speech recognition and translation run **`[R4/R5: locally / via the configured third-party API]`**; raw audio is not stored. After a session finishes, records are deleted after the configured retention period (default: 7 days) or immediately when you click **Delete Session**.
+  > Transcript and translation text in this session can only be accessed with the session token issued to this browser. Speech recognition and translation run **on the backend computer** (when a Groq key is configured: **on Groq's cloud service**); raw audio is not stored. After a session finishes, records are deleted after the configured retention period (default: 7 days) or immediately when you click **Delete Session**.
 
 ### Export and Deletion Reminder
 

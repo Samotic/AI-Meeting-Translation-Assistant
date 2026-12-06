@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 import os
 
-from app.services.contracts import InvalidAudioError, NoSpeechError, ServiceError, TranscriptionResult
+from app.services.contracts import InvalidAudioError, NoSpeechError, ServiceError, TranscriptionResult, TranslationOutput
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ class SpeechRecognizer:
                 raise InvalidAudioError() from err
             logger.warning("ASR failed: %s (%s)", code, err.provider)
             raise ServiceError(code, _public_message(code), _ASR_STATUS.get(code, 502)) from err
-        return TranscriptionResult(result.text, result.offset_ms, result.end_ms)
+        return TranscriptionResult(result.text, result.offset_ms, result.end_ms, provider=_label(result))
 
 
 class TextTranslator:
@@ -75,14 +75,21 @@ class TextTranslator:
         self.translator = translator
         self.name = translator.name
 
-    def translate(self, text: str, source_language: str, target_language: str) -> str:
+    def translate(self, text: str, source_language: str, target_language: str) -> TranslationOutput:
         from app.services.translation import TranslationError
 
         try:
-            return self.translator.translate(text, source_language, target_language).text
+            result = self.translator.translate(text, source_language, target_language)
+            return TranslationOutput(result.text, _label(result))
         except TranslationError as err:
             logger.warning("Translation failed: %s (%s)", err.code.value, err.provider)
             raise ServiceError("MT_FAILED", "Translation failed.", _MT_STATUS.get(err.code.value, 502)) from err
+
+
+def _label(result) -> str:
+    """The provider that actually answered, e.g. "local:base.en" (a fallback names itself)."""
+    model = getattr(result, "model", "")
+    return f"{result.provider}:{model}" if model else result.provider
 
 
 def _public_message(code: str) -> str:
@@ -104,6 +111,31 @@ def default_provider_env() -> None:
             os.environ[f"{kind}_PROVIDER"] = "groq" if has_key else "local"
             if has_key and not os.getenv(f"{kind}_FALLBACK"):
                 os.environ[f"{kind}_FALLBACK"] = "local"
+
+
+def build_summarizer():
+    """The end-of-meeting summarizer. Not set: Groq with the offline model as
+    fallback when GROQ_API_KEY is set, otherwise the offline model only.
+    Returns None (summary reported as not configured) if none can be made."""
+    from app.services.summary import get_summarizer
+    from app.services.summary.local_summarizer import LocalSummarizer
+
+    has_key = bool(os.getenv("GROQ_API_KEY", "").strip())
+    local_ready = LocalSummarizer().available()
+    if not os.getenv("SUMMARY_PROVIDER"):
+        if has_key:
+            os.environ["SUMMARY_PROVIDER"] = "groq"
+            if local_ready and not os.getenv("SUMMARY_FALLBACK"):
+                os.environ["SUMMARY_FALLBACK"] = "local"
+        else:
+            os.environ["SUMMARY_PROVIDER"] = "local"
+    if not local_ready and "local" in (os.getenv("SUMMARY_PROVIDER", ""), os.getenv("SUMMARY_FALLBACK", "")):
+        logger.warning("Offline summary model missing: run scripts/summary/prepare_local_model.py")
+    try:
+        return get_summarizer()
+    except ValueError as exc:
+        logger.warning("No summarizer: %s", exc)
+        return None
 
 
 def build_live_adapters(warm_up: bool = True) -> tuple[SpeechRecognizer, TextTranslator]:
