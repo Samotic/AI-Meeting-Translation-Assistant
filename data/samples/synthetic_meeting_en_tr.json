@@ -1,0 +1,322 @@
+[
+  {
+    "id": "SYN-001",
+    "category": "greeting",
+    "source_direction": "en->tr",
+    "en": "Good morning everyone, thanks for joining today's sprint review.",
+    "tr": "Herkese günaydın, bugünkü sprint değerlendirmesine katıldığınız için teşekkürler.",
+    "notes": "Standard meeting opening"
+  },
+  {
+    "id": "SYN-002",
+    "category": "greeting",
+    "source_direction": "en->tr",
+    "en": "Can you hear my audio clearly before we begin?",
+    "tr": "Başlamadan önce sesimi net duyabiliyor musunuz?",
+    "notes": "Audio check greeting"
+  },
+  {
+    "id": "SYN-003",
+    "category": "greeting",
+    "source_direction": "en->tr",
+    "en": "Welcome back from leave, we are glad to have you on the call.",
+    "tr": "İzinden hoş geldiniz, görüşmede aramızda olmanıza sevindik.",
+    "notes": "Team welcome"
+  },
+  {
+    "id": "SYN-004",
+    "category": "greeting",
+    "source_direction": "tr->en",
+    "en": "Hello friends, let us quickly review today's agenda.",
+    "tr": "Merhaba arkadaşlar, bugünkü gündemi kısaca gözden geçirelim.",
+    "notes": "Agenda opener"
+  },
+  {
+    "id": "SYN-005",
+    "category": "greeting",
+    "source_direction": "tr->en",
+    "en": "Good afternoon, is everyone ready to share their status updates?",
+    "tr": "Tünaydın, herkes durum güncellemesini paylaşmaya hazır mı?",
+    "notes": "Standup opening"
+  },
+  {
+    "id": "SYN-006",
+    "category": "greeting",
+    "source_direction": "tr->en",
+    "en": "Thank you all for your time, have a great rest of the week.",
+    "tr": "Vaktiniz için hepinize teşekkürler, haftanın devamında iyi çalışmalar.",
+    "notes": "Meeting closing"
+  },
+  {
+    "id": "SYN-007",
+    "category": "action_item",
+    "source_direction": "en->tr",
+    "en": "Please open a pull request for the database migration script today.",
+    "tr": "Lütfen bugün veritabanı migration betiği için bir pull request açın.",
+    "notes": "Task assignment"
+  },
+  {
+    "id": "SYN-008",
+    "category": "action_item",
+    "source_direction": "en->tr",
+    "en": "Could you update the API documentation after the endpoint change?",
+    "tr": "Uç nokta değişikliğinden sonra API dokümantasyonunu güncelleyebilir misiniz?",
+    "notes": "Documentation follow-up"
+  },
+  {
+    "id": "SYN-009",
+    "category": "action_item",
+    "source_direction": "en->tr",
+    "en": "Let us assign the integration test fixes to the backend subteam.",
+    "tr": "Entegrasyon testi düzeltmelerini backend alt ekibine atayalım.",
+    "notes": "Team delegation"
+  },
+  {
+    "id": "SYN-010",
+    "category": "action_item",
+    "source_direction": "en->tr",
+    "en": "Remember to delete temporary audio buffers right after transcription.",
+    "tr": "Transkripsiyonun hemen ardından geçici ses tamponlarını silmeyi unutmayın.",
+    "notes": "Privacy action item"
+  },
+  {
+    "id": "SYN-011",
+    "category": "action_item",
+    "source_direction": "tr->en",
+    "en": "Can you verify the rate limiting rules in the staging environment?",
+    "tr": "Staging ortamındaki hız sınırlama kurallarını doğrulayabilir misiniz?",
+    "notes": "QA verification task"
+  },
+  {
+    "id": "SYN-012",
+    "category": "action_item",
+    "source_direction": "tr->en",
+    "en": "Let us summarize the design decisions in a short note after the meeting.",
+    "tr": "Toplantıdan sonra tasarım kararlarını kısa bir notta özetleyelim.",
+    "notes": "Notes action item"
+  },
+  {
+    "id": "SYN-013",
+    "category": "action_item",
+    "source_direction": "tr->en",
+    "en": "Please share the benchmark table with the team before Friday evening.",
+    "tr": "Lütfen Cuma akşamından önce karşılaştırma tablosunu ekiple paylaşın.",
+    "notes": "Evaluation deliverable"
+  },
+  {
+    "id": "SYN-014",
+    "category": "date_time",
+    "source_direction": "en->tr",
+    "en": "Our next architecture sync is scheduled for Tuesday at 10:30 AM.",
+    "tr": "Bir sonraki mimari toplantımız Salı günü saat 10:30'a planlandı.",
+    "notes": "Weekday and time format"
+  },
+  {
+    "id": "SYN-015",
+    "category": "date_time",
+    "source_direction": "en->tr",
+    "en": "The release freeze starts on December 18 and ends on December 22.",
+    "tr": "Sürüm dondurma süreci 18 Aralık'ta başlıyor ve 22 Aralık'ta bitiyor.",
+    "notes": "Date range"
+  },
+  {
+    "id": "SYN-016",
+    "category": "date_time",
+    "source_direction": "en->tr",
+    "en": "Please submit your evaluation report within the next forty-eight hours.",
+    "tr": "Lütfen değerlendirme raporunuzu önümüzdeki kırk sekiz saat içinde teslim edin.",
+    "notes": "Relative deadline"
+  },
+  {
+    "id": "SYN-017",
+    "category": "date_time",
+    "source_direction": "tr->en",
+    "en": "The nightly cleanup job runs automatically at 03:00 UTC.",
+    "tr": "Gecelik temizleme işi her gece UTC 03:00'te otomatik çalışır.",
+    "notes": "Scheduled UTC time"
+  },
+  {
+    "id": "SYN-018",
+    "category": "date_time",
+    "source_direction": "tr->en",
+    "en": "We postponed Wednesday afternoon's demo session to Monday morning.",
+    "tr": "Çarşamba öğleden sonraki demo oturumunu Pazartesi sabahına erteledik.",
+    "notes": "Rescheduled meeting"
+  },
+  {
+    "id": "SYN-019",
+    "category": "date_time",
+    "source_direction": "tr->en",
+    "en": "Expired session records are deleted seven days after completion.",
+    "tr": "Süresi dolan oturum kayıtları tamamlandıktan yedi gün sonra silinir.",
+    "notes": "Retention period"
+  },
+  {
+    "id": "SYN-020",
+    "category": "date_time",
+    "source_direction": "tr->en",
+    "en": "In the third quarter, we will focus on reducing translation latency.",
+    "tr": "Üçüncü çeyrekte çeviri gecikmesini azaltmaya odaklanacağız.",
+    "notes": "Quarter reference"
+  },
+  {
+    "id": "SYN-021",
+    "category": "numbers",
+    "source_direction": "en->tr",
+    "en": "The average speech recognition latency dropped from 850 to 420 milliseconds.",
+    "tr": "Ortalama konuşma tanıma gecikmesi 850 milisaniyeden 420 milisaniyeye düştü.",
+    "notes": "Numeric metrics in ms"
+  },
+  {
+    "id": "SYN-022",
+    "category": "numbers",
+    "source_direction": "en->tr",
+    "en": "Maximum audio chunk size is limited to 25 megabytes and 60 seconds.",
+    "tr": "Azami ses parçası boyutu 25 megabayt ve 60 saniye ile sınırlandırılmıştır.",
+    "notes": "Upload constraints"
+  },
+  {
+    "id": "SYN-023",
+    "category": "numbers",
+    "source_direction": "en->tr",
+    "en": "We tested 120 sample utterances and achieved a 94.5 percent pass rate.",
+    "tr": "120 örnek cümleyi test ettik ve yüzde 94,5 başarı oranına ulaştık.",
+    "notes": "Count and decimal percentage"
+  },
+  {
+    "id": "SYN-024",
+    "category": "numbers",
+    "source_direction": "en->tr",
+    "en": "The API allows up to 60 requests per minute for each session.",
+    "tr": "API, her oturum için dakikada en fazla 60 isteğe izin veriyor.",
+    "notes": "Rate limit number"
+  },
+  {
+    "id": "SYN-025",
+    "category": "numbers",
+    "source_direction": "tr->en",
+    "en": "This sprint includes 14 completed tasks and 3 open issues.",
+    "tr": "Bu sprintte 14 tamamlanmış görev ve 3 açık sorun bulunuyor.",
+    "notes": "Sprint counts"
+  },
+  {
+    "id": "SYN-026",
+    "category": "numbers",
+    "source_direction": "tr->en",
+    "en": "The sample audio files were recorded at a 16 kilohertz sampling rate.",
+    "tr": "Örnek ses dosyaları 16 kilohertz örnekleme hızıyla kaydedildi.",
+    "notes": "Audio sample rate"
+  },
+  {
+    "id": "SYN-027",
+    "category": "numbers",
+    "source_direction": "tr->en",
+    "en": "By keeping only 20 percent of the cache, memory usage fell by half.",
+    "tr": "Önbelleğin yalnızca yüzde 20'sini tutarak bellek kullanımını yarıya indirdik.",
+    "notes": "Percentage and fraction"
+  },
+  {
+    "id": "SYN-028",
+    "category": "named_entity",
+    "source_direction": "en->tr",
+    "en": "Elif and Alex will present the Project Atlas prototype on Thursday.",
+    "tr": "Elif ve Alex, Perşembe günü Project Atlas prototipini sunacak.",
+    "notes": "Fictional names and project"
+  },
+  {
+    "id": "SYN-029",
+    "category": "named_entity",
+    "source_direction": "en->tr",
+    "en": "Our Ankara and Istanbul teams are testing the Orion API integration together.",
+    "tr": "Ankara ve İstanbul ekiplerimiz Orion API entegrasyonunu birlikte test ediyor.",
+    "notes": "Cities and fictional service"
+  },
+  {
+    "id": "SYN-030",
+    "category": "named_entity",
+    "source_direction": "en->tr",
+    "en": "Maya reviewed the Vega UI accessibility checklist yesterday afternoon.",
+    "tr": "Maya dün öğleden sonra Vega UI erişilebilirlik kontrol listesini inceledi.",
+    "notes": "Fictional reviewer and UI name"
+  },
+  {
+    "id": "SYN-031",
+    "category": "named_entity",
+    "source_direction": "tr->en",
+    "en": "Kerem updated the Nexus Gateway routing table for the Izmir cluster.",
+    "tr": "Kerem, İzmir kümesi için Nexus Gateway yönlendirme tablosunu güncelledi.",
+    "notes": "Fictional engineer, service, and city"
+  },
+  {
+    "id": "SYN-032",
+    "category": "named_entity",
+    "source_direction": "tr->en",
+    "en": "The London office requested Turkish to English live captions for Project Atlas.",
+    "tr": "Londra ofisi Project Atlas için Türkçe'den İngilizce'ye canlı altyazı talep etti.",
+    "notes": "City, language pair, and fictional project"
+  },
+  {
+    "id": "SYN-033",
+    "category": "named_entity",
+    "source_direction": "tr->en",
+    "en": "Elif and Kerem benchmarked Google FLEURS and Mozilla Common Voice subsets.",
+    "tr": "Elif ve Kerem, Google FLEURS ve Mozilla Common Voice alt kümelerini test etti.",
+    "notes": "Fictional names and public dataset names"
+  },
+  {
+    "id": "SYN-034",
+    "category": "technical_term",
+    "source_direction": "en->tr",
+    "en": "We use Alembic migrations to keep SQLite and PostgreSQL schemas synchronized.",
+    "tr": "SQLite ve PostgreSQL şemalarını senkronize tutmak için Alembic migration'ları kullanıyoruz.",
+    "notes": "Database tooling terminology"
+  },
+  {
+    "id": "SYN-035",
+    "category": "technical_term",
+    "source_direction": "en->tr",
+    "en": "Every transcript segment enforces a unique constraint on session ID and sequence number.",
+    "tr": "Her transkript segmenti, oturum kimliği ve sıra numarası üzerinde benzersizlik kısıtı uygular.",
+    "notes": "Relational schema terms"
+  },
+  {
+    "id": "SYN-036",
+    "category": "technical_term",
+    "source_direction": "en->tr",
+    "en": "The FastAPI middleware checks the SHA-256 hash of the session token in constant time.",
+    "tr": "FastAPI ara katmanı, oturum belirtecinin SHA-256 özetini sabit zamanda doğrular.",
+    "notes": "Security terminology"
+  },
+  {
+    "id": "SYN-037",
+    "category": "technical_term",
+    "source_direction": "tr->en",
+    "en": "We measure speech recognition accuracy with Word Error Rate and translation with BLEU.",
+    "tr": "Konuşma tanıma doğruluğunu Kelime Hata Oranı ile, çeviriyi ise BLEU ile ölçüyoruz.",
+    "notes": "ASR/MT evaluation metrics"
+  },
+  {
+    "id": "SYN-038",
+    "category": "technical_term",
+    "source_direction": "tr->en",
+    "en": "Voice activity detection splits long audio streams into short segments.",
+    "tr": "Ses etkinliği algılama, uzun ses akışlarını kısa segmentlere böler.",
+    "notes": "Audio pipeline term"
+  },
+  {
+    "id": "SYN-039",
+    "category": "technical_term",
+    "source_direction": "tr->en",
+    "en": "Disabling wildcard CORS origins prevents unauthorized cross-site browser requests.",
+    "tr": "Joker CORS kaynaklarını devre dışı bırakmak yetkisiz çapraz site tarayıcı isteklerini önler.",
+    "notes": "Web security term"
+  },
+  {
+    "id": "SYN-040",
+    "category": "technical_term",
+    "source_direction": "tr->en",
+    "en": "When an external ASR timeout occurs, the segment records an explicit error code.",
+    "tr": "Harici bir ASR zaman aşımı oluştuğunda segment açık bir hata kodu kaydeder.",
+    "notes": "Fault tolerance term"
+  }
+]
