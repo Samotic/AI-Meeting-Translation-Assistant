@@ -1,0 +1,41 @@
+id,category,source_direction,en,tr,notes
+SYN-001,greeting,en->tr,"Good morning everyone, thanks for joining today's sprint review.","Herkese günaydın, bugünkü sprint değerlendirmesine katıldığınız için teşekkürler.",Standard meeting opening
+SYN-002,greeting,en->tr,Can you hear my audio clearly before we begin?,Başlamadan önce sesimi net duyabiliyor musunuz?,Audio check greeting
+SYN-003,greeting,en->tr,"Welcome back from leave, we are glad to have you on the call.","İzinden hoş geldiniz, görüşmede aramızda olmanıza sevindik.",Team welcome
+SYN-004,greeting,tr->en,"Hello friends, let us quickly review today's agenda.","Merhaba arkadaşlar, bugünkü gündemi kısaca gözden geçirelim.",Agenda opener
+SYN-005,greeting,tr->en,"Good afternoon, is everyone ready to share their status updates?","Tünaydın, herkes durum güncellemesini paylaşmaya hazır mı?",Standup opening
+SYN-006,greeting,tr->en,"Thank you all for your time, have a great rest of the week.","Vaktiniz için hepinize teşekkürler, haftanın devamında iyi çalışmalar.",Meeting closing
+SYN-007,action_item,en->tr,Please open a pull request for the database migration script today.,Lütfen bugün veritabanı migration betiği için bir pull request açın.,Task assignment
+SYN-008,action_item,en->tr,Could you update the API documentation after the endpoint change?,Uç nokta değişikliğinden sonra API dokümantasyonunu güncelleyebilir misiniz?,Documentation follow-up
+SYN-009,action_item,en->tr,Let us assign the integration test fixes to the backend subteam.,Entegrasyon testi düzeltmelerini backend alt ekibine atayalım.,Team delegation
+SYN-010,action_item,en->tr,Remember to delete temporary audio buffers right after transcription.,Transkripsiyonun hemen ardından geçici ses tamponlarını silmeyi unutmayın.,Privacy action item
+SYN-011,action_item,tr->en,Can you verify the rate limiting rules in the staging environment?,Staging ortamındaki hız sınırlama kurallarını doğrulayabilir misiniz?,QA verification task
+SYN-012,action_item,tr->en,Let us summarize the design decisions in a short note after the meeting.,Toplantıdan sonra tasarım kararlarını kısa bir notta özetleyelim.,Notes action item
+SYN-013,action_item,tr->en,Please share the benchmark table with the team before Friday evening.,Lütfen Cuma akşamından önce karşılaştırma tablosunu ekiple paylaşın.,Evaluation deliverable
+SYN-014,date_time,en->tr,Our next architecture sync is scheduled for Tuesday at 10:30 AM.,Bir sonraki mimari toplantımız Salı günü saat 10:30'a planlandı.,Weekday and time format
+SYN-015,date_time,en->tr,The release freeze starts on December 18 and ends on December 22.,Sürüm dondurma süreci 18 Aralık'ta başlıyor ve 22 Aralık'ta bitiyor.,Date range
+SYN-016,date_time,en->tr,Please submit your evaluation report within the next forty-eight hours.,Lütfen değerlendirme raporunuzu önümüzdeki kırk sekiz saat içinde teslim edin.,Relative deadline
+SYN-017,date_time,tr->en,The nightly cleanup job runs automatically at 03:00 UTC.,Gecelik temizleme işi her gece UTC 03:00'te otomatik çalışır.,Scheduled UTC time
+SYN-018,date_time,tr->en,We postponed Wednesday afternoon's demo session to Monday morning.,Çarşamba öğleden sonraki demo oturumunu Pazartesi sabahına erteledik.,Rescheduled meeting
+SYN-019,date_time,tr->en,Expired session records are deleted seven days after completion.,Süresi dolan oturum kayıtları tamamlandıktan yedi gün sonra silinir.,Retention period
+SYN-020,date_time,tr->en,"In the third quarter, we will focus on reducing translation latency.",Üçüncü çeyrekte çeviri gecikmesini azaltmaya odaklanacağız.,Quarter reference
+SYN-021,numbers,en->tr,The average speech recognition latency dropped from 850 to 420 milliseconds.,Ortalama konuşma tanıma gecikmesi 850 milisaniyeden 420 milisaniyeye düştü.,Numeric metrics in ms
+SYN-022,numbers,en->tr,Maximum audio chunk size is limited to 25 megabytes and 60 seconds.,Azami ses parçası boyutu 25 megabayt ve 60 saniye ile sınırlandırılmıştır.,Upload constraints
+SYN-023,numbers,en->tr,We tested 120 sample utterances and achieved a 94.5 percent pass rate.,"120 örnek cümleyi test ettik ve yüzde 94,5 başarı oranına ulaştık.",Count and decimal percentage
+SYN-024,numbers,en->tr,The API allows up to 60 requests per minute for each session.,"API, her oturum için dakikada en fazla 60 isteğe izin veriyor.",Rate limit number
+SYN-025,numbers,tr->en,This sprint includes 14 completed tasks and 3 open issues.,Bu sprintte 14 tamamlanmış görev ve 3 açık sorun bulunuyor.,Sprint counts
+SYN-026,numbers,tr->en,The sample audio files were recorded at a 16 kilohertz sampling rate.,Örnek ses dosyaları 16 kilohertz örnekleme hızıyla kaydedildi.,Audio sample rate
+SYN-027,numbers,tr->en,"By keeping only 20 percent of the cache, memory usage fell by half.",Önbelleğin yalnızca yüzde 20'sini tutarak bellek kullanımını yarıya indirdik.,Percentage and fraction
+SYN-028,named_entity,en->tr,Elif and Alex will present the Project Atlas prototype on Thursday.,"Elif ve Alex, Perşembe günü Project Atlas prototipini sunacak.",Fictional names and project
+SYN-029,named_entity,en->tr,Our Ankara and Istanbul teams are testing the Orion API integration together.,Ankara ve İstanbul ekiplerimiz Orion API entegrasyonunu birlikte test ediyor.,Cities and fictional service
+SYN-030,named_entity,en->tr,Maya reviewed the Vega UI accessibility checklist yesterday afternoon.,Maya dün öğleden sonra Vega UI erişilebilirlik kontrol listesini inceledi.,Fictional reviewer and UI name
+SYN-031,named_entity,tr->en,Kerem updated the Nexus Gateway routing table for the Izmir cluster.,"Kerem, İzmir kümesi için Nexus Gateway yönlendirme tablosunu güncelledi.","Fictional engineer, service, and city"
+SYN-032,named_entity,tr->en,The London office requested Turkish to English live captions for Project Atlas.,Londra ofisi Project Atlas için Türkçe'den İngilizce'ye canlı altyazı talep etti.,"City, language pair, and fictional project"
+SYN-033,named_entity,tr->en,Elif and Kerem benchmarked Google FLEURS and Mozilla Common Voice subsets.,"Elif ve Kerem, Google FLEURS ve Mozilla Common Voice alt kümelerini test etti.",Fictional names and public dataset names
+SYN-034,technical_term,en->tr,We use Alembic migrations to keep SQLite and PostgreSQL schemas synchronized.,SQLite ve PostgreSQL şemalarını senkronize tutmak için Alembic migration'ları kullanıyoruz.,Database tooling terminology
+SYN-035,technical_term,en->tr,Every transcript segment enforces a unique constraint on session ID and sequence number.,"Her transkript segmenti, oturum kimliği ve sıra numarası üzerinde benzersizlik kısıtı uygular.",Relational schema terms
+SYN-036,technical_term,en->tr,The FastAPI middleware checks the SHA-256 hash of the session token in constant time.,"FastAPI ara katmanı, oturum belirtecinin SHA-256 özetini sabit zamanda doğrular.",Security terminology
+SYN-037,technical_term,tr->en,We measure speech recognition accuracy with Word Error Rate and translation with BLEU.,"Konuşma tanıma doğruluğunu Kelime Hata Oranı ile, çeviriyi ise BLEU ile ölçüyoruz.",ASR/MT evaluation metrics
+SYN-038,technical_term,tr->en,Voice activity detection splits long audio streams into short segments.,"Ses etkinliği algılama, uzun ses akışlarını kısa segmentlere böler.",Audio pipeline term
+SYN-039,technical_term,tr->en,Disabling wildcard CORS origins prevents unauthorized cross-site browser requests.,Joker CORS kaynaklarını devre dışı bırakmak yetkisiz çapraz site tarayıcı isteklerini önler.,Web security term
+SYN-040,technical_term,tr->en,"When an external ASR timeout occurs, the segment records an explicit error code.",Harici bir ASR zaman aşımı oluştuğunda segment açık bir hata kodu kaydeder.,Fault tolerance term
