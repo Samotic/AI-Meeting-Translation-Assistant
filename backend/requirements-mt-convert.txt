@@ -1,0 +1,5 @@
+# One-time tools to convert the offline translation models
+# (scripts/mt/prepare_local_models.py). Not needed to run the app.
+torch>=2.2
+transformers>=4.40,<6
+sentencepiece>=0.2,<1

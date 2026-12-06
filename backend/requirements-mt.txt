@@ -1,0 +1,4 @@
+# T05 machine translation dependencies (runtime).
+# Groq (primary) and CTranslate2 (offline fallback) come with requirements-asr.txt.
+-r requirements-asr.txt
+sentencepiece>=0.2,<1
