@@ -1,4 +1,4 @@
-import type { LanguageCode, MeetingApi, MeetingSession, TranscriptSegment } from '../types/api'
+import type { LanguageCode, MeetingApi, MeetingSession, MeetingSummary, TranscriptSegment } from '../types/api'
 import { ApiError } from './http'
 
 /**
@@ -40,6 +40,7 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
   const now = opts.now ?? (() => new Date())
   const sessions = new Map<string, MeetingSession>()
   const segments = new Map<string, TranscriptSegment[]>()
+  const summaries = new Map<string, MeetingSummary>()
   let counter = 0
 
   const notFound = () =>
@@ -65,7 +66,9 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
         status: 'active',
         created_at: now().toISOString(),
         ended_at: null,
-        title: `Demo meeting ${counter}`,
+        title: req.title?.trim() || `Demo meeting ${counter}`,
+        started_at: now().toISOString(),
+        summary_status: null,
       }
       sessions.set(id, session)
       segments.set(id, [])
@@ -126,6 +129,8 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
       if (s.status === 'active') {
         s.status = 'finished'
         s.ended_at = now().toISOString()
+        const ends = segments.get(sessionId)!.map((x) => x.end_ms ?? 0)
+        s.duration_ms = ends.length ? Math.max(...ends) : 0
       }
       return { ...s }
     },
@@ -135,6 +140,7 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
       get(sessionId)
       sessions.delete(sessionId)
       segments.delete(sessionId)
+      summaries.delete(sessionId)
     },
 
     async listSessions(signal) {
@@ -142,6 +148,45 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
       return [...sessions.values()]
         .map((s) => ({ ...s }))
         .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+    },
+
+    async getSummary(sessionId, signal) {
+      await sleep(100, signal)
+      get(sessionId)
+      const found = summaries.get(sessionId)
+      return found ? { ...found } : null
+    },
+
+    /** A summary-shaped text built from the demo sentences. It is NOT AI and says so. */
+    async generateSummary(sessionId, signal) {
+      await sleep(latency, signal)
+      const s = get(sessionId)
+      if (s.status !== 'finished') {
+        throw new ApiError('End the meeting before generating its summary.', { kind: 'http', status: 409, code: 'SESSION_ACTIVE' })
+      }
+      const spoken = segments.get(sessionId)!.filter((x) => x.status === 'completed' && x.original_text)
+      const base = { session_id: sessionId, provider: 'mock', model: 'mock', ai_generated: false, updated_at: now().toISOString() }
+      const summary: MeetingSummary = spoken.length === 0
+        ? { ...base, status: 'failed', overview: null, key_points: [], decisions: [], action_items: [], open_questions: [], error_code: 'EMPTY_TRANSCRIPT', message: 'The meeting has no recognised speech to summarise.' }
+        : {
+            ...base,
+            status: 'completed',
+            overview: `DEMO SUMMARY (no AI was used). The demo meeting has ${spoken.length} part${spoken.length === 1 ? '' : 's'} of sample text.`,
+            key_points: [{ title: 'First lines of the transcript', points: spoken.slice(0, 3).map((x) => x.original_text) }],
+            decisions: [],
+            action_items: [],
+            open_questions: [],
+            error_code: null,
+            message: null,
+          }
+      summaries.set(sessionId, summary)
+      s.summary_status = summary.status
+      return { ...summary }
+    },
+
+    async getServerInfo(signal) {
+      await sleep(50, signal)
+      return { mode: 'mock', asr: 'demo', translation: 'demo', summary: 'demo', cloud: false, providers: null }
     },
   }
 }

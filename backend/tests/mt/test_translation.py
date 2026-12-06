@@ -167,7 +167,7 @@ def test_groq_errors_are_mapped_and_key_hidden():
     for exc, code in cases:
         client, _ = fake_groq(error=exc)
         with pytest.raises(TranslationError) as e:
-            GroqTranslator(client=client, api_key="secret-key").translate("Hello", "en", "tr")
+            GroqTranslator(client=client, api_key="secret-key").translate("Hello", "en", "tr")  # pragma: allowlist secret
         assert e.value.code == code
         assert "secret-key" not in e.value.message
     assert cases[0][1] == MTErrorCode.MT_RATE_LIMITED

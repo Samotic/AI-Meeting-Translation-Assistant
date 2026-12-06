@@ -75,6 +75,8 @@ describe('segments', () => {
     expect(errorMessageFor('INVALID_AUDIO')).toBe('The audio could not be read.')
     expect(errorMessageFor('WHATEVER')).toContain('WHATEVER')
     expect(isRetryableCode('ASR_TIMEOUT')).toBe(true)
+    expect(isRetryableCode('RATE_LIMIT_EXCEEDED')).toBe(true)
+    expect(isRetryableCode('ASR_AUTH_FAILED')).toBe(false)
     expect(isRetryableCode('INVALID_AUDIO')).toBe(false)
   })
 })

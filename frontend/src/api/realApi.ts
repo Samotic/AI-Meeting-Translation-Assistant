@@ -1,6 +1,7 @@
 import type { MeetingApi } from '../types/api'
-import { request } from './http'
-import { toSegment, toSegmentList, toSession, toSessionList } from './normalize'
+import { sessionTokens } from '../lib/sessionTokens'
+import { ApiError, request } from './http'
+import { toSegment, toSegmentList, toServerInfo, toSession, toSessionList, toSummary } from './normalize'
 
 /** File extension for an audio MIME type, so the backend can recognise the format. */
 export function extensionFor(mimeType: string): string {
@@ -13,19 +14,38 @@ export function extensionFor(mimeType: string): string {
   return 'bin'
 }
 
+/** A summary is written by a model after the meeting; long meetings take minutes. */
+const SUMMARY_TIMEOUT_MS = 15 * 60_000
+
 /**
- * HTTP client for the endpoints proposed in README section 7.
+ * HTTP client for the session API (docs/api.md). Each meeting's token is
+ * kept in this browser (lib/sessionTokens.ts) and sent as X-Session-Token.
  * Upload fields follow docs/asr/integration.md: the file in `audio` and the
- * chunk start in `chunk_start_ms`. `sequence_number` and `duration_ms` are
- * sent as extra form fields; FastAPI ignores form fields it does not declare.
+ * chunk start in `chunk_start_ms`.
  */
 export function createRealApi(baseUrl: string): MeetingApi {
   const enc = encodeURIComponent
+  const auth = (sessionId: string): Record<string, string> => {
+    const token = sessionTokens.get(sessionId)
+    return token ? { 'X-Session-Token': token } : {}
+  }
+  /** A meeting that is gone, or that this browser has no access to, is forgotten. */
+  const forgetOnGone = (sessionId: string) => (err: unknown): never => {
+    if (err instanceof ApiError && (err.code === 'SESSION_NOT_FOUND' || err.code === 'SESSION_FORBIDDEN')) {
+      sessionTokens.remove(sessionId)
+    }
+    throw err
+  }
+
   return {
     mode: 'real',
 
     async createSession(req, signal) {
-      return toSession(await request(baseUrl, '/api/sessions', { method: 'POST', json: req, signal }))
+      const raw = await request(baseUrl, '/api/sessions', { method: 'POST', json: req, signal })
+      const session = toSession(raw)
+      const token = (raw as { session_token?: unknown }).session_token
+      if (typeof token === 'string' && token) sessionTokens.set(session.session_id, token)
+      return session
     },
 
     async uploadSegment(sessionId, req, signal) {
@@ -39,6 +59,7 @@ export function createRealApi(baseUrl: string): MeetingApi {
         method: 'POST',
         body: form,
         signal,
+        headers: auth(sessionId),
         // ASR + translation of a 20 s chunk can take a while on a laptop.
         timeoutMs: 120_000,
       })
@@ -46,23 +67,59 @@ export function createRealApi(baseUrl: string): MeetingApi {
     },
 
     async getSession(sessionId, signal) {
-      return toSession(await request(baseUrl, `/api/sessions/${enc(sessionId)}`, { signal }))
+      return toSession(await request(baseUrl, `/api/sessions/${enc(sessionId)}`, { signal, headers: auth(sessionId) }).catch(forgetOnGone(sessionId)))
     },
 
     async getTranscript(sessionId, signal) {
-      return toSegmentList(await request(baseUrl, `/api/sessions/${enc(sessionId)}/transcript`, { signal }), sessionId)
+      const raw = await request(baseUrl, `/api/sessions/${enc(sessionId)}/transcript`, { signal, headers: auth(sessionId) })
+      return toSegmentList(raw, sessionId)
     },
 
     async finishSession(sessionId, signal) {
-      return toSession(await request(baseUrl, `/api/sessions/${enc(sessionId)}/finish`, { method: 'POST', signal }))
+      return toSession(await request(baseUrl, `/api/sessions/${enc(sessionId)}/finish`, { method: 'POST', signal, headers: auth(sessionId) }))
     },
 
     async deleteSession(sessionId, signal) {
-      await request(baseUrl, `/api/sessions/${enc(sessionId)}`, { method: 'DELETE', signal })
+      try {
+        await request(baseUrl, `/api/sessions/${enc(sessionId)}`, { method: 'DELETE', signal, headers: auth(sessionId) })
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'SESSION_NOT_FOUND') {
+          sessionTokens.remove(sessionId) // already gone: same outcome for the user
+          return
+        }
+        throw err
+      }
+      sessionTokens.remove(sessionId)
     },
 
     async listSessions(signal) {
-      return toSessionList(await request(baseUrl, '/api/sessions', { signal }))
+      const held = sessionTokens.all()
+      const sessions = toSessionList(await request(baseUrl, '/api/sessions/lookup', { method: 'POST', json: { sessions: held }, signal }))
+      sessionTokens.forgetMissing(held.map((h) => h.session_id), sessions.map((s) => s.session_id))
+      return sessions
+    },
+
+    async getSummary(sessionId, signal) {
+      try {
+        return toSummary(await request(baseUrl, `/api/sessions/${enc(sessionId)}/summary`, { signal, headers: auth(sessionId) }), sessionId)
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'SUMMARY_NOT_FOUND') return null
+        throw err
+      }
+    },
+
+    async generateSummary(sessionId, signal) {
+      const raw = await request(baseUrl, `/api/sessions/${enc(sessionId)}/summary`, {
+        method: 'POST',
+        signal,
+        headers: auth(sessionId),
+        timeoutMs: SUMMARY_TIMEOUT_MS,
+      })
+      return toSummary(raw, sessionId)
+    },
+
+    async getServerInfo(signal) {
+      return toServerInfo(await request(baseUrl, '/health', { signal, timeoutMs: 10_000 }))
     },
   }
 }

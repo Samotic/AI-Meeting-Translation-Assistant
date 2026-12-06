@@ -76,7 +76,7 @@ export function useLiveMeeting({ onNotice }: UseLiveMeetingOptions = {}) {
           if (isFailedSegment(seg) && !isSilentSegment(seg)) {
             const retryable = isRetryableCode(seg.error_code)
             if (!retryable) blobsRef.current.delete(chunk.sequence)
-            dispatch({ type: 'SEGMENT_FAILED', sequence: chunk.sequence, message: errorMessageFor(seg.error_code), code: seg.error_code, retryable })
+            dispatch({ type: 'SEGMENT_FAILED', sequence: chunk.sequence, message: errorMessageFor(seg.error_code), code: seg.error_code, retryable, result: seg })
           } else {
             blobsRef.current.delete(chunk.sequence)
             dispatch({ type: 'SEGMENT_DONE', sequence: chunk.sequence, result: seg })
@@ -145,7 +145,7 @@ export function useLiveMeeting({ onNotice }: UseLiveMeetingOptions = {}) {
   }, [finalize, releaseRecorder])
 
   const start = useCallback(
-    async (pair: LanguagePair) => {
+    async (pair: LanguagePair, title?: string) => {
       if (busyRef.current || recorderRef.current) return
       busyRef.current = true
       dispatch({ type: 'START_REQUESTED' })
@@ -167,7 +167,7 @@ export function useLiveMeeting({ onNotice }: UseLiveMeetingOptions = {}) {
         await recorder.open() // asks for permission, only now
         if (!mountedRef.current) return recorder.release()
         const session = await api.createSession(
-          { source_language: pair.source, target_language: pair.target },
+          { source_language: pair.source, target_language: pair.target, ...(title?.trim() ? { title: title.trim() } : {}) },
           abortRef.current.signal,
         )
         if (!mountedRef.current) return recorder.release()

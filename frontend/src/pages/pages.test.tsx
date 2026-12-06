@@ -23,7 +23,10 @@ function renderAt(path: string, api: MeetingApi) {
 
 const notImplemented = () => Promise.reject(new ApiError('Not Found', { kind: 'http', status: 404 }))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.localStorage.clear()
+})
 
 describe('Dashboard', () => {
   it('shows an honest empty state and a working start action', async () => {
@@ -108,6 +111,9 @@ describe('Live meeting', () => {
     const api = createMockApi({ latencyMs: 0 })
     const create = vi.spyOn(api, 'createSession')
     renderAt('/meeting', api)
+    // The privacy notice must be confirmed before the microphone can be requested.
+    expect(screen.getByRole('button', { name: /start recording/i })).toBeDisabled()
+    await userEvent.click(screen.getByRole('checkbox', { name: /i understand/i }))
     await userEvent.click(screen.getByRole('button', { name: /start recording/i }))
     expect(await screen.findByText(/microphone access was blocked/i)).toBeInTheDocument()
     expect(create).not.toHaveBeenCalled()
@@ -124,6 +130,84 @@ describe('Live meeting', () => {
     expect(target.value).toBe('en')
     await userEvent.click(screen.getByRole('button', { name: 'Swap languages' }))
     await waitFor(() => expect(source.value).toBe('en'))
+  })
+})
+
+describe('Meeting summary', () => {
+  it('generates a labelled demo summary below the transcript of a finished meeting', async () => {
+    const api = createMockApi({ latencyMs: 0 })
+    const s = await api.createSession({ source_language: 'en', target_language: 'tr' })
+    await api.uploadSegment(s.session_id, { audio: new Blob(['a']), sequence_number: 1, chunk_start_ms: 0, duration_ms: 5000 })
+    await api.finishSession(s.session_id)
+    renderAt(`/history/${s.session_id}`, api)
+    const panel = await screen.findByRole('region', { name: 'Meeting summary' })
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Generate summary' }))
+    expect(await within(panel).findByText(/DEMO SUMMARY \(no AI was used\)/)).toBeInTheDocument()
+    expect(within(panel).getByText('Demo · not AI')).toBeInTheDocument()
+    expect(within(panel).getAllByText('None stated.')).toHaveLength(3)
+  })
+
+  it('shows a failed summary with its reason and retries it', async () => {
+    const base = createMockApi({ latencyMs: 0 })
+    const s = await base.createSession({ source_language: 'en', target_language: 'tr' })
+    await base.uploadSegment(s.session_id, { audio: new Blob(['a']), sequence_number: 1, chunk_start_ms: 0, duration_ms: 5000 })
+    await base.finishSession(s.session_id)
+    let attempts = 0
+    const api: MeetingApi = {
+      ...base,
+      getSummary: async () => ({ session_id: s.session_id, status: 'failed', overview: null, key_points: [], decisions: [], action_items: [], open_questions: [], provider: 'groq', model: null, ai_generated: true, error_code: 'SUMMARY_RATE_LIMITED', message: 'The summary service is busy. Try again in a minute.', updated_at: null }),
+      generateSummary: (id, signal) => {
+        attempts += 1
+        return base.generateSummary(id, signal)
+      },
+    }
+    renderAt(`/history/${s.session_id}`, api)
+    const panel = await screen.findByRole('region', { name: 'Meeting summary' })
+    expect(await within(panel).findByText(/summary service is busy/)).toBeInTheDocument()
+    expect(within(panel).getByText('(SUMMARY_RATE_LIMITED)')).toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: /try again/i }))
+    expect(await within(panel).findByText(/DEMO SUMMARY/)).toBeInTheDocument()
+    expect(attempts).toBe(1)
+  })
+
+  it('offers to finish a meeting that was left open by a reload', async () => {
+    const api = createMockApi({ latencyMs: 0 })
+    const s = await api.createSession({ source_language: 'en', target_language: 'tr' })
+    renderAt(`/history/${s.session_id}`, api)
+    await userEvent.click(await screen.findByRole('button', { name: 'Finish meeting' }))
+    expect(await screen.findByRole('region', { name: 'Meeting summary' })).toBeInTheDocument()
+    expect((await api.getSession(s.session_id)).status).toBe('finished')
+  })
+})
+
+describe('Failed translation', () => {
+  it('keeps the original text and marks only the translation as failed', async () => {
+    const base = createMockApi({ latencyMs: 0 })
+    const s = await base.createSession({ source_language: 'en', target_language: 'tr' })
+    const api: MeetingApi = {
+      ...base,
+      getTranscript: async () => [{ segment_id: 'x', session_id: s.session_id, sequence_number: 1, start_ms: 0, end_ms: 5000, source_language: 'en', target_language: 'tr', original_text: 'We ship on Friday.', translated_text: '', status: 'failed', error_code: 'MT_FAILED' }],
+    }
+    renderAt(`/history/${s.session_id}`, api)
+    const original = await screen.findByRole('region', { name: 'Original · English' })
+    const translation = screen.getByRole('region', { name: 'Translation · Turkish' })
+    expect(within(original).getByText('We ship on Friday.')).toBeInTheDocument()
+    expect(within(translation).getByText('Translation failed for this part.')).toBeInTheDocument()
+  })
+})
+
+describe('Privacy notice', () => {
+  it('says when a cloud provider processes the audio', async () => {
+    const api: MeetingApi = { ...createMockApi(), mode: 'real', getServerInfo: async () => ({ mode: 'real', asr: 'groq', translation: 'groq', summary: 'groq', cloud: true, providers: null }) }
+    renderAt('/meeting', api)
+    const notice = await screen.findByRole('region', { name: 'Privacy notice' })
+    expect(await within(notice).findByText(/uses Groq, a cloud service/)).toBeInTheDocument()
+  })
+
+  it('says when everything runs on the backend computer', async () => {
+    const api: MeetingApi = { ...createMockApi(), mode: 'real', getServerInfo: async () => ({ mode: 'real', asr: 'local', translation: 'local', summary: 'local', cloud: false, providers: null }) }
+    renderAt('/meeting', api)
+    expect(await screen.findByText(/run on the computer that runs the backend/)).toBeInTheDocument()
   })
 })
 

@@ -71,6 +71,14 @@ class SensitiveDataFilter(logging.Filter):
         elif isinstance(record.args, tuple):
             record.args = tuple(_sanitize_arg(item) for item in record.args)
 
+        if record.name.startswith("uvicorn.access") and isinstance(record.args, tuple):
+            # uvicorn's AccessFormatter unpacks these args (client, method, path,
+            # version, status); keep the tuple and sanitise each item instead.
+            record.args = tuple(
+                sanitize_log_text(item) if isinstance(item, str) else item for item in record.args
+            )
+            return True
+
         try:
             rendered = record.getMessage()
         except Exception:

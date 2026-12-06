@@ -67,8 +67,8 @@ def send(c, sid, headers, seq, start=0, duration=5000):
 def test_meeting_transcript_and_summary_survive_a_restart(db_url):
     with live() as c:
         sid, auth = new_meeting(c, title="  Weekly   sync ")
-        assert send(c, sid, auth, 1, 0).status_code == 201
-        assert send(c, sid, auth, 2, 5000).status_code == 201
+        for seq in range(1, 10):  # 9 labelled mock parts = enough words for a summary
+            assert send(c, sid, auth, seq, (seq - 1) * 5000).status_code == 201
         finished = c.post(f"/api/sessions/{sid}/finish", headers=auth).json()
         assert finished["status"] == "finished" and finished["ended_at"] and finished["duration_ms"] > 0
         summary = c.post(f"/api/sessions/{sid}/summary", headers=auth).json()
@@ -81,7 +81,7 @@ def test_meeting_transcript_and_summary_survive_a_restart(db_url):
         assert (meeting["title"], meeting["status"], meeting["summary_status"]) == ("Weekly sync", "finished", "completed")
         assert meeting["duration_ms"] == finished["duration_ms"]
         assert c.get(f"/api/sessions/{sid}/transcript", headers=auth).json() == before
-        assert [s["sequence_number"] for s in before] == [1, 2]
+        assert [s["sequence_number"] for s in before] == list(range(1, 10))
         assert all(s["status"] == "completed" and s["original_text"] for s in before)
         again = c.get(f"/api/sessions/{sid}/summary", headers=auth).json()
         assert again["overview"] == summary["overview"] and again["markdown"] == summary["markdown"]
@@ -156,7 +156,7 @@ def test_every_meeting_route_needs_its_token(db_url):
 def test_delete_removes_transcript_and_summary(db_url):
     with live() as c:
         sid, auth = new_meeting(c)
-        send(c, sid, auth, 1)
+        send(c, sid, auth, 1)  # too short: the summary is stored as failed, which delete also removes
         c.post(f"/api/sessions/{sid}/finish", headers=auth)
         c.post(f"/api/sessions/{sid}/summary", headers=auth)
         assert c.delete(f"/api/sessions/{sid}", headers=auth).status_code == 204
@@ -222,6 +222,29 @@ class Fixed(Summarizer):
         return SummaryResult(markdown=self.markdown, provider=self.name, model=self.model)
 
 
+LINES = [
+    "Good morning everyone, today we plan the release of version two.",
+    "Testing is finished, so we agreed to ship the release on Friday.",
+    "Daniel, can you write the release notes before Friday? Yes, I will write them.",
+    "We still do not know if the Android build is ready for the release.",
+]
+
+
+class Talk:
+    """Recognises one line of a short planning meeting per part."""
+    name = "talk"
+    def transcribe(self, audio, language, offset_ms, duration_ms):
+        line = LINES[(offset_ms // 5000) % len(LINES)]
+        return TranscriptionResult(line, offset_ms, offset_ms + duration_ms, provider="talk")
+
+
+def talk_meeting(c):
+    sid, auth = new_meeting(c)
+    for seq in range(1, 5):
+        assert send(c, sid, auth, seq, (seq - 1) * 5000).json()["status"] == "completed"
+    return sid, auth
+
+
 GOOD = """# Meeting summary
 ## Overview
 The team planned the release.
@@ -231,14 +254,14 @@ The team planned the release.
 ## Decisions
 - Release on Friday [00:04]
 ## Action items
-- owner not stated - write notes - no date [00:10]
+- Daniel - write the release notes - before Friday [00:10]
 ## Open questions
 None stated.
 """
 
 
 def summary_app(summarizer, store=None):
-    return TestClient(create_app(settings=Settings(mode="mock", require_session_token=True), storage=store, summarizer=summarizer))
+    return TestClient(create_app(settings=Settings(mode="mock", require_session_token=True), storage=store, asr=Talk(), summarizer=summarizer))
 
 
 def test_summary_rules_failure_and_retry(db_url):
@@ -251,8 +274,7 @@ def test_summary_rules_failure_and_retry(db_url):
             return holder["s"]._summarize_lines(lines)
 
     with summary_app(Switch(), store) as c:
-        sid, auth = new_meeting(c)
-        send(c, sid, auth, 1)
+        sid, auth = talk_meeting(c)
         r = c.post(f"/api/sessions/{sid}/summary", headers=auth)
         assert r.status_code == 409 and r.json()["error_code"] == "SESSION_ACTIVE"
         assert c.get(f"/api/sessions/{sid}/summary", headers=auth).json()["error_code"] == "SUMMARY_NOT_FOUND"
@@ -267,7 +289,7 @@ def test_summary_rules_failure_and_retry(db_url):
         assert done["overview"] == "The team planned the release."
         assert done["key_points"] == [{"title": "Release", "points": ["Ship on Friday [00:04]"]}]
         assert done["decisions"] == ["Release on Friday [00:04]"]
-        assert done["action_items"] == ["owner not stated - write notes - no date [00:10]"]
+        assert done["action_items"] == ["Daniel - write the release notes - before Friday [00:10]"]
         assert done["open_questions"] == []
         assert (done["provider"], done["model"], done["ai_generated"]) == ("fixed", "fixed-1", True)
 
@@ -291,8 +313,7 @@ def test_summary_of_a_silent_meeting_fails_honestly(db_url):
 
 def test_summary_without_usable_sections_is_not_stored_as_completed(db_url):
     with summary_app(Fixed("I cannot help with that."), open_database()) as c:
-        sid, auth = new_meeting(c)
-        send(c, sid, auth, 1)
+        sid, auth = talk_meeting(c)
         c.post(f"/api/sessions/{sid}/finish", headers=auth)
         r = c.post(f"/api/sessions/{sid}/summary", headers=auth).json()
         assert (r["status"], r["error_code"]) == ("failed", "SUMMARY_FAILED")
@@ -301,8 +322,7 @@ def test_summary_without_usable_sections_is_not_stored_as_completed(db_url):
 def test_summary_cut_off_by_a_restart_is_marked_interrupted(db_url):
     store = open_database()
     with summary_app(Fixed(GOOD), store) as c:
-        sid, auth = new_meeting(c)
-        send(c, sid, auth, 1)
+        sid, auth = talk_meeting(c)
         c.post(f"/api/sessions/{sid}/finish", headers=auth)
     store.begin_summary(sid)  # the process dies while generating
     with pytest.raises(Exception):
@@ -311,6 +331,73 @@ def test_summary_cut_off_by_a_restart_is_marked_interrupted(db_url):
     assert restarted.get_summary(sid).error_code == "SUMMARY_INTERRUPTED"
     with summary_app(Fixed(GOOD), restarted) as c:
         assert c.post(f"/api/sessions/{sid}/summary", headers=auth).json()["status"] == "completed"
+
+
+INVENTED = """# Meeting summary
+## Overview
+The meeting was about general well-being and updates on ongoing projects. The main outcome was to discuss the team's morale and plan for the upcoming week.
+## Topics discussed
+### Team Morale
+- We need to check in with everyone and see how they're doing.
+### Project Updates
+- There were some concerns about delays, but we agreed to address them next week.
+## Decisions
+None stated.
+## Action items
+- John - send out a survey to check team morale [00:30:00]
+- Sarah - update the project timeline [00:35:00]
+## Open questions
+- Any other topics that need discussion?
+"""
+
+
+def test_a_short_meeting_is_not_summarised(db_url):
+    # Seen in the real end-to-end run: an 11-word greeting got an invented
+    # summary (John, Sarah, a survey). The model is no longer asked.
+    calls = []
+
+    class Spy(Fixed):
+        def _summarize_lines(self, lines):
+            calls.append(lines)
+            return super()._summarize_lines(lines)
+
+    class Greeting:
+        name = "greeting"
+        def transcribe(self, *a):
+            return TranscriptionResult("Hey, how are you? How's life going? Is everything okay?", 0, 5000)
+
+    with TestClient(create_app(settings=Settings(mode="mock"), storage=open_database(), asr=Greeting(), summarizer=Spy(INVENTED))) as c:
+        sid, auth = new_meeting(c)
+        send(c, sid, auth, 1)
+        c.post(f"/api/sessions/{sid}/finish", headers=auth)
+        r = c.post(f"/api/sessions/{sid}/summary", headers=auth).json()
+    assert (r["status"], r["error_code"]) == ("failed", "TRANSCRIPT_TOO_SHORT")
+    assert calls == []
+
+
+def test_statements_the_transcript_does_not_support_are_removed(db_url):
+    with summary_app(Fixed(GOOD.replace("## Action items\n", "## Action items\n- John - send out a survey to check team morale [00:30:00]\n")), open_database()) as c:
+        sid, auth = talk_meeting(c)
+        c.post(f"/api/sessions/{sid}/finish", headers=auth)
+        r = c.post(f"/api/sessions/{sid}/summary", headers=auth).json()
+    assert r["status"] == "completed"
+    assert r["action_items"] == ["Daniel - write the release notes - before Friday [00:10]"]
+    assert "John" not in r["markdown"] and "survey" not in r["markdown"]
+
+
+def test_bullets_without_content_are_dropped():
+    from app.services.summary_service import ground
+    fields = parse_sections(GOOD.replace("## Action items\n", "## Action items\n- No action item stated [00:25]\n"))
+    kept, dropped = ground(fields, " ".join(LINES))
+    assert kept["action_items"] == ["Daniel - write the release notes - before Friday [00:10]"] and dropped == 1
+
+
+def test_a_summary_about_something_else_is_not_saved(db_url):
+    with summary_app(Fixed(INVENTED), open_database()) as c:
+        sid, auth = talk_meeting(c)
+        c.post(f"/api/sessions/{sid}/finish", headers=auth)
+        r = c.post(f"/api/sessions/{sid}/summary", headers=auth).json()
+    assert (r["status"], r["error_code"], r["overview"], r["action_items"]) == ("failed", "SUMMARY_UNGROUNDED", None, [])
 
 
 def test_parse_sections_and_english_input():

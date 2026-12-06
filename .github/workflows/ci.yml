@@ -1,0 +1,98 @@
+# Continuous integration for the AI Meeting Translation Assistant.
+#
+# Runs on every pull request and on pushes to main and integration branches.
+# No secrets are used: Groq is never called here (its live tests are skipped
+# unless ASR_RUN_LIVE=1), and the offline models are not downloaded, so the
+# model-dependent tests skip themselves. Real speech recognition, translation
+# and summary quality are checked manually (docs/LIVE_MEETING_MVP.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "integration/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-asr.txt
+            backend/requirements-mt.txt
+
+      - name: System libraries (PortAudio for the T04 microphone tool, ffmpeg for audio tests)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libportaudio2 ffmpeg
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-mt.txt
+
+      - name: Run tests
+        env:
+          APP_ENV: test
+          APP_SECRET_KEY: ci-only-not-a-secret  # pragma: allowlist secret
+        run: python -m pytest -q -rs
+
+  frontend:
+    name: Frontend (typecheck, lint, test, build, e2e)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests (demo adapter, fake microphone)
+        run: npm run test:e2e
+
+  secret-scan:
+    name: Secret scan (detect-secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scan tracked files
+        run: |
+          python -m pip install --no-cache-dir "detect-secrets>=1.5,<2.0"
+          git ls-files -z | xargs -0 detect-secrets scan > scan.json
+          python -c "import json,sys; r=json.load(open('scan.json'))['results']; print(json.dumps(r, indent=2)); sys.exit(1 if r else 0)"

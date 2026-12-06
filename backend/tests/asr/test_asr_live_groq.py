@@ -49,5 +49,5 @@ def test_live_wrong_key_is_auth_failed(real_speech_file):
     from app.services.asr import ASRError, ErrorCode
 
     with pytest.raises(ASRError) as exc:
-        GroqAdapter(api_key="invalid-key-for-test", max_retries=0).transcribe(real_speech_file)
+        GroqAdapter(api_key="invalid-key-for-test", max_retries=0).transcribe(real_speech_file)  # pragma: allowlist secret
     assert exc.value.code == ErrorCode.ASR_AUTH_FAILED

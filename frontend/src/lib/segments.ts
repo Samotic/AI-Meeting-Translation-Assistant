@@ -39,10 +39,15 @@ const ERROR_MESSAGES: Record<string, string> = {
   ASR_AUTH_FAILED: 'Speech recognition is not configured on the server.',
   ASR_UNAVAILABLE: 'Speech recognition is unavailable.',
   MT_FAILED: 'Translation failed for this part.',
+  RATE_LIMIT_EXCEEDED: 'Too many requests to the server, please wait a moment and retry.',
+  SERVICE_UNAVAILABLE: 'Speech recognition is not configured on the server.',
   SESSION_NOT_FOUND: 'This meeting session no longer exists on the server.',
+  SESSION_FORBIDDEN: 'This browser has no access to the meeting.',
+  SESSION_FINISHED: 'The meeting has already ended.',
+  TIMEOUT: 'The server took too long to answer. Try again.',
 }
 
-const RETRYABLE = new Set(['ASR_TIMEOUT', 'ASR_RATE_LIMITED', 'ASR_UNAVAILABLE', 'MT_FAILED'])
+const RETRYABLE = new Set(['ASR_TIMEOUT', 'ASR_RATE_LIMITED', 'ASR_UNAVAILABLE', 'MT_FAILED', 'RATE_LIMIT_EXCEEDED', 'TIMEOUT'])
 
 export function errorMessageFor(code: string | null | undefined): string {
   if (!code) return 'Processing failed for this part.'
@@ -56,6 +61,11 @@ export function isRetryableCode(code: string | null | undefined): boolean {
 /** A segment the backend reports as silent: shown quietly, never as text. */
 export function isSilentSegment(seg: TranscriptSegment): boolean {
   return seg.status === 'empty' || seg.error_code === 'NO_SPEECH'
+}
+
+/** Speech was recognised but not translated: the original text is still shown. */
+export function isTranslationFailed(seg: TranscriptSegment): boolean {
+  return seg.status === 'failed' && !!seg.original_text?.trim() && (!seg.error_code || seg.error_code.startsWith('MT_'))
 }
 
 export function isFailedSegment(seg: TranscriptSegment): boolean {

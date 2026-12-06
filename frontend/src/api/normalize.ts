@@ -1,8 +1,7 @@
-import type { LanguageCode, MeetingSession, TranscriptSegment } from '../types/api'
+import type { LanguageCode, MeetingSession, MeetingSummary, ServerInfo, SummaryStatus, TranscriptSegment } from '../types/api'
 import { ApiError } from './http'
 
-// The backend contract is still a proposal, so responses are checked here
-// instead of trusted. Anything missing a required field is rejected with a
+// Responses are checked here instead of trusted (docs/api.md). Anything missing a required field is rejected with a
 // clear error rather than shown half-filled.
 
 type Obj = Record<string, unknown>
@@ -35,6 +34,57 @@ export function toSession(raw: unknown): MeetingSession {
     ended_at: str(raw.ended_at),
     title: str(raw.title),
     duration_ms: num(raw.duration_ms),
+    started_at: str(raw.started_at),
+    summary_status: summaryStatus(raw.summary_status),
+  }
+}
+
+function summaryStatus(v: unknown): SummaryStatus | null {
+  const s = str(v)
+  return s === 'pending' || s === 'completed' || s === 'failed' ? s : null
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter((x): x is string => !!x && !!x.trim()) : [])
+
+export function toSummary(raw: unknown, sessionId: string): MeetingSummary {
+  if (!isObj(raw)) return invalid('summary')
+  const status = summaryStatus(raw.status)
+  if (!status) return invalid('summary (missing status)')
+  return {
+    session_id: str(raw.session_id) ?? sessionId,
+    status,
+    overview: str(raw.overview),
+    key_points: Array.isArray(raw.key_points)
+      ? raw.key_points.filter(isObj).map((k) => ({ title: str(k.title) ?? '', points: strings(k.points) }))
+      : [],
+    decisions: strings(raw.decisions),
+    action_items: strings(raw.action_items),
+    open_questions: strings(raw.open_questions),
+    provider: str(raw.provider),
+    model: str(raw.model),
+    ai_generated: raw.ai_generated !== false,
+    error_code: str(raw.error_code),
+    message: str(raw.message),
+    updated_at: str(raw.updated_at),
+  }
+}
+
+export function toServerInfo(raw: unknown): ServerInfo {
+  if (!isObj(raw)) return invalid('health answer')
+  const providers = isObj(raw.providers)
+    ? Object.fromEntries(Object.entries(raw.providers).filter(([k]) => k !== 'cloud').map(([k, v]) => [k, str(v)]))
+    : null
+  const named = [str(raw.asr), str(raw.translation), str(raw.summary)]
+  const cloud = isObj(raw.providers) && typeof raw.providers.cloud === 'boolean'
+    ? raw.providers.cloud
+    : named.some((n) => !!n && n.toLowerCase().startsWith('groq'))
+  return {
+    mode: str(raw.mode) ?? 'real',
+    asr: named[0],
+    translation: named[1],
+    summary: named[2],
+    cloud,
+    providers,
   }
 }
 
@@ -55,6 +105,8 @@ export function toSegment(raw: unknown, ctx?: { sessionId?: string; sequence?: n
     status: str(raw.status) ?? 'completed',
     error_code: str(raw.error_code),
     provider: str(raw.provider),
+    asr_provider: str(raw.asr_provider),
+    mt_provider: str(raw.mt_provider),
   }
 }
 

@@ -1,7 +1,8 @@
-// Types mirroring the API contract proposed in the repository README
-// (section 7) and the ASR integration notes in docs/asr/integration.md.
-// The backend (T03) is not implemented yet; keep these in sync with
-// docs/api.md once it exists.
+// Types mirroring the backend contract in docs/api.md (app/models/schemas.py).
+//
+//   session status   active | finished
+//   segment status   completed | empty (silence, NO_SPEECH) | failed (error_code set)
+//   summary status   pending | completed | failed (error_code set)
 
 export type LanguageCode = 'en' | 'tr'
 
@@ -37,6 +38,45 @@ export interface MeetingSession {
   title?: string | null
   /** Optional: total duration if the backend reports it. */
   duration_ms?: number | null
+  started_at?: string | null
+  summary_status?: SummaryStatus | null
+}
+
+export type SummaryStatus = 'pending' | 'completed' | 'failed'
+
+export interface SummaryKeyPoint {
+  title: string
+  points: string[]
+}
+
+/** The end-of-meeting AI summary (GET/POST /api/sessions/{id}/summary). */
+export interface MeetingSummary {
+  session_id: string
+  status: SummaryStatus
+  overview: string | null
+  key_points: SummaryKeyPoint[]
+  decisions: string[]
+  action_items: string[]
+  open_questions: string[]
+  provider: string | null
+  model: string | null
+  /** False for the labelled mock/demo summarizer. */
+  ai_generated: boolean
+  error_code: string | null
+  message: string | null
+  updated_at: string | null
+}
+
+/** What GET /health says about the backend (used by the privacy notice). */
+export interface ServerInfo {
+  mode: 'real' | 'mock' | (string & {})
+  asr: string | null
+  translation: string | null
+  summary: string | null
+  /** True when any configured provider is a cloud service (Groq). */
+  cloud: boolean
+  /** Null when the backend does not say. */
+  providers: Record<string, string | null> | null
 }
 
 export interface TranscriptSegment {
@@ -53,11 +93,14 @@ export interface TranscriptSegment {
   error_code?: SegmentErrorCode | null
   /** Optional ASR provider name, e.g. "groq" or "local" (see integration.md). */
   provider?: string | null
+  asr_provider?: string | null
+  mt_provider?: string | null
 }
 
 export interface CreateSessionRequest {
   source_language: LanguageCode
   target_language: LanguageCode
+  title?: string
 }
 
 export interface UploadSegmentRequest {
@@ -87,9 +130,15 @@ export interface MeetingApi {
   finishSession(sessionId: string, signal?: AbortSignal): Promise<MeetingSession>
   deleteSession(sessionId: string, signal?: AbortSignal): Promise<void>
   /**
-   * Not part of the README's proposed contract. Called as GET /api/sessions;
-   * if the backend does not provide it, an ApiError with status 404/405 is
-   * thrown and the UI explains that history is unavailable.
+   * The meetings this browser created (it holds their tokens), newest first:
+   * POST /api/sessions/lookup. If the backend has no such endpoint, an
+   * ApiError with status 404/405 is thrown and the UI says history is unavailable.
    */
   listSessions(signal?: AbortSignal): Promise<MeetingSession[]>
+  /** The stored summary, or null when none was generated yet. */
+  getSummary(sessionId: string, signal?: AbortSignal): Promise<MeetingSummary | null>
+  /** Generate (or regenerate) the summary of a finished meeting. Can take minutes. */
+  generateSummary(sessionId: string, signal?: AbortSignal): Promise<MeetingSummary>
+  /** Where speech recognition, translation and the summary run. */
+  getServerInfo(signal?: AbortSignal): Promise<ServerInfo>
 }

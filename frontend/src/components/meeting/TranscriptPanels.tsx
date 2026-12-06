@@ -8,7 +8,8 @@ export interface TranscriptRow {
   sequence: number
   startMs: number | null
   endMs: number | null
-  state: 'pending' | 'done' | 'failed' | 'silent'
+  /** translation-failed: speech was recognised (original shown) but not translated. */
+  state: 'pending' | 'done' | 'failed' | 'silent' | 'translation-failed'
   original?: string
   translation?: string
   error?: string
@@ -17,7 +18,7 @@ export interface TranscriptRow {
 
 function rowText(rows: TranscriptRow[], field: 'original' | 'translation') {
   return rows
-    .filter((r) => r.state === 'done' && r[field])
+    .filter((r) => (r.state === 'done' || (r.state === 'translation-failed' && field === 'original')) && r[field])
     .map((r) => r[field])
     .join('\n')
 }
@@ -125,6 +126,22 @@ function Panel({
                     <AlertCircle aria-hidden className="size-4 shrink-0 text-rose-400" />
                     <span>{r.error ?? 'Processing failed.'}</span>
                     {isOriginal && r.onRetry && (
+                      <button type="button" onClick={r.onRetry} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-sky-300 hover:bg-white/5">
+                        <RotateCw aria-hidden className="size-3.5" /> Retry
+                      </button>
+                    )}
+                  </div>
+                )}
+                {r.state === 'translation-failed' && isOriginal && (
+                  <p lang={language} className="text-[15px] leading-relaxed text-ink sm:text-base">
+                    {r.original}
+                  </p>
+                )}
+                {r.state === 'translation-failed' && !isOriginal && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-rose-200">
+                    <AlertCircle aria-hidden className="size-4 shrink-0 text-rose-400" />
+                    <span>{r.error ?? 'Translation failed for this part.'}</span>
+                    {r.onRetry && (
                       <button type="button" onClick={r.onRetry} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-sky-300 hover:bg-white/5">
                         <RotateCw aria-hidden className="size-3.5" /> Retry
                       </button>

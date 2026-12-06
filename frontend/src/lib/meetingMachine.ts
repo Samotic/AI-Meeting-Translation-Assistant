@@ -48,7 +48,7 @@ export type MeetingAction =
   | { type: 'FINISH_FAILED'; message: string }
   | { type: 'SEGMENT_UPLOADING'; sequence: number; chunkStartMs: number; durationMs: number }
   | { type: 'SEGMENT_DONE'; sequence: number; result: TranscriptSegment }
-  | { type: 'SEGMENT_FAILED'; sequence: number; message: string; code?: SegmentErrorCode | null; retryable: boolean }
+  | { type: 'SEGMENT_FAILED'; sequence: number; message: string; code?: SegmentErrorCode | null; retryable: boolean; result?: TranscriptSegment }
   | { type: 'RESET' }
 
 export const initialMeetingState: MeetingState = {
@@ -132,6 +132,8 @@ export function meetingReducer(state: MeetingState, action: MeetingAction): Meet
         segments: upsertSegment(state.segments, {
           ...seg,
           state: 'failed',
+          // Kept when the backend stored the part as failed (e.g. MT_FAILED with the original text).
+          result: action.result,
           error: action.message,
           errorCode: action.code ?? null,
           retryable: action.retryable,

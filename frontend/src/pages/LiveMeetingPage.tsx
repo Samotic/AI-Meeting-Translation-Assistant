@@ -1,4 +1,7 @@
 import { CheckCircle2, Download, FileText, Info, Mic, Pause, Play, RotateCw, Square } from 'lucide-react'
+import { PrivacyNotice } from '../components/meeting/PrivacyNotice'
+import { ackKey, readAck, writeAck } from '../lib/privacy'
+import { SummaryPanel } from '../components/summary/SummaryPanel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useBlocker } from 'react-router-dom'
 import { useApi } from '../api'
@@ -18,13 +21,16 @@ import { downloadTranscript } from '../lib/exportTranscript'
 import { shortId } from '../lib/format'
 import type { LanguagePair } from '../lib/languages'
 import { isBusy, isCapturing, pendingUploads, phaseLabel } from '../lib/meetingMachine'
-import type { TranscriptSegment } from '../types/api'
+import type { ServerInfo, TranscriptSegment } from '../types/api'
 
 export function LiveMeetingPage() {
   const api = useApi()
   const toast = useToast()
   const [pair, setPair] = useState<LanguagePair>({ source: 'en', target: 'tr' })
   const [confirmEnd, setConfirmEnd] = useState(false)
+  const [title, setTitle] = useState('')
+  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null)
+  const [answers, setAnswers] = useState<Record<string, boolean>>({})
   const meeting = useLiveMeeting({ onNotice: (m, tone) => toast(m, tone) })
   const { state, elapsedMs } = meeting
   const { phase, session } = state
@@ -32,6 +38,23 @@ export function LiveMeetingPage() {
   const busy = isBusy(phase)
   const capturing = isCapturing(phase)
   const pending = pendingUploads(state)
+  const canStart = phase === 'idle' || (phase === 'error' && !session)
+
+  // Where audio is processed, for the privacy notice (asked once per visit).
+  useEffect(() => {
+    const ctrl = new AbortController()
+    api.getServerInfo(ctrl.signal).then(setServerInfo, () => setServerInfo(null))
+    return () => ctrl.abort()
+  }, [api])
+
+  // The confirmation is remembered per processing location; a change (e.g. Groq enabled) asks again.
+  const key = ackKey(serverInfo, demo)
+  const accepted = answers[key] ?? readAck(key)
+  const changeAccepted = (v: boolean) => {
+    writeAck(key, v)
+    setAnswers((a) => ({ ...a, [key]: v }))
+  }
+  const startMeeting = () => void meeting.start(pair, title)
 
   // Block in-app navigation and tab close while a meeting is in progress.
   const blocker = useBlocker(({ currentLocation, nextLocation }) => busy && currentLocation.pathname !== nextLocation.pathname)
@@ -112,7 +135,21 @@ export function LiveMeetingPage() {
 
       {/* Controls row */}
       <div className="surface-card flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-end lg:justify-between">
-        <LanguageControls pair={sessionLangs} onChange={setPair} disabled={phase !== 'idle' && !(phase === 'error' && !session)} />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span className="font-medium text-muted">Meeting title (optional)</span>
+            <input
+              type="text"
+              value={session ? (session.title ?? '') : title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={200}
+              disabled={!canStart}
+              placeholder="e.g. Weekly sync"
+              className="h-11 w-full rounded-xl border border-line bg-card px-3 text-ink placeholder:text-muted/60 disabled:opacity-60 sm:w-56"
+            />
+          </label>
+          <LanguageControls pair={sessionLangs} onChange={setPair} disabled={!canStart} />
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <RecordingStatus phase={phase} elapsedMs={elapsedMs} />
         </div>
@@ -132,7 +169,7 @@ export function LiveMeetingPage() {
         <ErrorState
           title={state.error.recover === 'start' ? 'Could not start the meeting' : 'Could not finish the meeting'}
           message={state.error.message}
-          onRetry={state.error.recover === 'start' ? () => void meeting.start(pair) : () => void meeting.retryFinish()}
+          onRetry={state.error.recover === 'start' ? (accepted ? startMeeting : undefined) : () => void meeting.retryFinish()}
         />
       )}
 
@@ -162,12 +199,21 @@ export function LiveMeetingPage() {
             >
               Export .txt
             </Button>
-            <Button variant="primary" onClick={meeting.reset} icon={<Mic aria-hidden className="size-4" />}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setTitle('')
+                meeting.reset()
+              }}
+              icon={<Mic aria-hidden className="size-4" />}
+            >
               New meeting
             </Button>
           </div>
         </div>
       )}
+
+      {canStart && <PrivacyNotice info={serverInfo} demo={demo} accepted={accepted} onAcceptedChange={changeAccepted} />}
 
       <TranscriptPanels
         rows={rows}
@@ -181,6 +227,8 @@ export function LiveMeetingPage() {
         }
       />
 
+      {phase === 'completed' && session && <SummaryPanel key={session.session_id} sessionId={session.session_id} finished autoGenerate />}
+
       <AudioVisualizer
         analyser={meeting.analyser}
         active={phase === 'recording'}
@@ -190,7 +238,7 @@ export function LiveMeetingPage() {
       {/* Session controls */}
       <div className="flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
         {(phase === 'idle' || (phase === 'error' && !session)) && (
-          <Button variant="primary" size="lg" onClick={() => void meeting.start(pair)} icon={<Mic aria-hidden className="size-5" />}>
+          <Button variant="primary" size="lg" onClick={startMeeting} disabled={!accepted} icon={<Mic aria-hidden className="size-5" />} title={accepted ? undefined : 'Read and confirm the privacy notice first'}>
             Start recording
           </Button>
         )}
@@ -223,7 +271,7 @@ export function LiveMeetingPage() {
       {capturing && <p className="text-center text-xs text-muted">Tip: press Space to pause or resume.</p>}
 
       <p className="text-center text-xs text-muted/80">
-        Audio is sent in {Math.round(config.segmentMs / 1000)}-second parts {demo ? 'to the in-browser demo adapter only' : 'to the backend for speech recognition and translation'}.
+        Audio is sent in {Math.round(config.segmentMs / 1000)}-second parts {demo ? 'to the in-browser demo adapter only' : serverInfo?.cloud ? 'to the backend, which uses Groq’s cloud service for part of the processing (see the privacy notice)' : 'to the backend for speech recognition and translation'}.
         It is not stored in your browser.
       </p>
 

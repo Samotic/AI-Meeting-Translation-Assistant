@@ -13,6 +13,11 @@ test('dashboard → live meeting → finish → transcript → export (demo adap
   await expect(page.getByLabel('Spoken language')).toHaveValue('en')
   await expect(page.getByLabel('Translate to')).toHaveValue('tr')
 
+  // Privacy notice first: the microphone cannot be started before it is confirmed.
+  await expect(page.getByRole('region', { name: 'Privacy notice' })).toContainText('Demo mode')
+  await expect(page.getByRole('button', { name: 'Start recording' })).toBeDisabled()
+  await page.getByRole('checkbox', { name: /I understand/ }).check()
+  await page.getByLabel('Meeting title (optional)').fill('E2E demo meeting')
   await page.getByRole('button', { name: 'Start recording' }).click()
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   await expect(page.getByLabel('Spoken language')).toBeDisabled()
@@ -32,6 +37,11 @@ test('dashboard → live meeting → finish → transcript → export (demo adap
   await page.getByRole('dialog').getByRole('button', { name: 'End meeting' }).click()
   await expect(page.getByText('Meeting finished')).toBeVisible({ timeout: 15_000 })
 
+  // The summary is generated automatically and labelled as demo output (no AI).
+  const summary = page.getByRole('region', { name: 'Meeting summary' })
+  await expect(summary.getByText(/DEMO SUMMARY \(no AI was used\)/)).toBeVisible({ timeout: 15_000 })
+  await expect(summary.getByText('Demo · not AI')).toBeVisible()
+
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export .txt' }).click()
   const download = await downloadPromise
@@ -41,7 +51,9 @@ test('dashboard → live meeting → finish → transcript → export (demo adap
   expect(text).toContain('TR: Bugünkü toplantıya hoş geldiniz.')
 
   await page.getByRole('link', { name: 'Open transcript' }).click()
+  await expect(page.getByRole('heading', { name: 'E2E demo meeting' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Original · English' }).getByText('#1')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Meeting summary' }).getByText(/DEMO SUMMARY/)).toBeVisible()
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
   expect(overflow).toBe(false)
@@ -49,6 +61,7 @@ test('dashboard → live meeting → finish → transcript → export (demo adap
 
 test('leaving during recording asks for confirmation', async ({ page }) => {
   await page.goto('/meeting')
+  await page.getByRole('checkbox', { name: /I understand/ }).check()
   await page.getByRole('button', { name: 'Start recording' }).click()
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   // In-app navigation through the sidebar / drawer link

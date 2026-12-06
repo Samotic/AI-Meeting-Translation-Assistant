@@ -1,59 +1,88 @@
 # Backend API
 
-The FastAPI backend coordinates a session, speech recognition, translation and storage. The default mode is **real**, with no providers configured; uploads return 503 until adapters are injected. Explicit **mock** mode produces labeled deterministic text and does not recognize or translate audio. In-memory storage is process-local and lost on restart. Raw audio is not retained by the application after a request, but multipart parsing may temporarily spool audio to the system temporary directory; normal request cleanup closes these files. A crash can leave OS-managed temporary data behind.
+The served app is `backend/app/main.py` (`uvicorn app.main:app`, built by `create_live_app`). It joins the member 3 session API, T04 speech recognition and summary, T05 translation, and T06's database and security. How to run it: [LIVE_MEETING_MVP.md](LIVE_MEETING_MVP.md). Interactive docs: `http://127.0.0.1:8000/docs`.
 
-## Setup and startup
+## Vocabulary
 
-From the repository root on Windows PowerShell (Python 3.10+):
+| Object | Statuses |
+|---|---|
+| Meeting | `active`, `finished` |
+| Transcript part (segment) | `completed`; `empty` = silence (`error_code` `NO_SPEECH`); `failed` (`error_code` set; with `MT_FAILED` the recognised `original_text` is kept) |
+| Summary | `pending`, `completed`, `failed` (`error_code` set) |
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r backend\requirements.txt
-$env:BACKEND_MODE = "mock" # local mock demo only
-cd backend
-..\.venv\Scripts\python -m uvicorn app.main:app --reload
-```
+The database stores a completed part as `success` and a new meeting as `created`/`active`; `backend/app/services/storage/db_store.py` maps the values. Times are milliseconds from the start of the meeting. Errors are always `{"error_code": "...", "message": "..."}` and never contain provider details or stack traces.
 
-On Unix use `python3 -m venv .venv`, `.venv/bin/python -m pip install -r backend/requirements.txt`, then `cd backend && BACKEND_MODE=mock ../.venv/bin/python -m uvicorn app.main:app --reload`. Environment variables can be set before startup; `backend/.env.example` provides an example mock configuration (the app does not automatically load .env). Configure `CORS_ORIGINS` as comma-separated origins, `MAX_AUDIO_BYTES` (default 25 MiB), `SERVICE_TIMEOUT_SECONDS` (per adapter call, default 60), and `BACKEND_MODE=mock|real` (default `real`). Mock mode must be explicitly selected for local development. Swagger: http://127.0.0.1:8000/docs; OpenAPI: `/openapi.json`; health: `GET /health` returns status and mode.
+## Access: one token per meeting
+
+`POST /api/sessions` returns `session_token` **once**. The server stores only its SHA-256 hash. Every `/api/sessions/{id}...` request must send it as `X-Session-Token`: a missing or wrong token gets `403 SESSION_FORBIDDEN`, and an unknown meeting gets `404 SESSION_NOT_FOUND`. The website keeps the tokens in the browser's `localStorage`. `GET /api/sessions` (list everything) returns `403 LISTING_DISABLED` while tokens are required. Instead, history uses `POST /api/sessions/lookup` with the tokens the browser holds. `REQUIRE_SESSION_TOKEN=false` turns the check off (local experiments only).
+
+Requests are rate-limited per client IP and per meeting (`RATE_LIMIT_PER_MINUTE`, default 120; `0` turns it off). Over the limit, the answer is `429 RATE_LIMIT_EXCEEDED` with `Retry-After`.
 
 ## Endpoints
 
-| Method | Path | Behavior |
-|---|---|---|
-| POST | `/api/sessions` | JSON `source_language`, `target_language`; returns 201 session |
-| GET | `/api/sessions` | List sessions in current process (frontend history) |
-| GET | `/api/sessions/{id}` | Session metadata |
-| POST | `/api/sessions/{id}/segments` | Multipart audio and timing; returns 201 segment |
-| GET | `/api/sessions/{id}/transcript` | Ordered segment array |
-| POST | `/api/sessions/{id}/finish` | Finish and return session; repeated requests return the same metadata |
-| DELETE | `/api/sessions/{id}` | Remove session and segments, 204 |
+| Method | Path | Token | Answer |
+|---|---|---|---|
+| GET | `/health` | no | `status`, `mode`, active `asr` / `translation` / `summary`, `providers` (with `cloud: true` when any provider is Groq), `session_token_required` |
+| POST | `/api/sessions` | no | JSON `source_language`, `target_language` (`en`/`tr`, different), optional `title` (max 200). 201 meeting + `session_token` |
+| POST | `/api/sessions/lookup` | in body | JSON `{"sessions": [{"session_id", "session_token"}]}` (max 500). The meetings whose tokens are valid, newest first; others are skipped |
+| GET | `/api/sessions` | — | 403 `LISTING_DISABLED` when tokens are required, else every meeting |
+| GET | `/api/sessions/{id}` | yes | Meeting: `session_id`, `title`, `created_at`, `started_at`, `ended_at`, `duration_ms`, languages, `status`, `summary_status` |
+| POST | `/api/sessions/{id}/segments` | yes | Multipart: `audio` file, `sequence_number` (≥1), `chunk_start_ms`, `duration_ms`. 201 part (see below) |
+| GET | `/api/sessions/{id}/transcript` | yes | Parts in order |
+| POST | `/api/sessions/{id}/finish` | yes | Ends the meeting, sets `ended_at` and `duration_ms` (end of the last part). Repeating it returns the same meeting |
+| GET | `/api/sessions/{id}/summary` | yes | The stored summary; 404 `SUMMARY_NOT_FOUND` if none yet |
+| POST | `/api/sessions/{id}/summary` | yes | Writes (or rewrites) the summary of a **finished** meeting and returns it. Synchronous: seconds to minutes. 409 `SESSION_ACTIVE` before the meeting ends, 409 `SUMMARY_IN_PROGRESS` while one is being written |
+| DELETE | `/api/sessions/{id}` | yes | 204. Deletes the meeting with its parts and summary (`ON DELETE CASCADE`) |
 
-Supported pairs are `en` to `tr` and `tr` to `en`. Session fields are `session_id`, `created_at`, `ended_at`, `source_language`, `target_language`, `status`. Segment fields are `segment_id`, `session_id`, `sequence_number`, `start_ms`, `end_ms`, languages, `original_text`, `translated_text`, `status`, `error_code`, `created_at`, `provider`. Times are session-relative milliseconds.
+### One audio part
 
-Multipart fields: `audio` file, positive integer `sequence_number`, nonnegative `chunk_start_ms` and `duration_ms` (both default 0). Accepted MIME types: audio/webm, audio/ogg, audio/mp4, audio/x-m4a, audio/mpeg, audio/wav, audio/x-wav, audio/flac, audio/x-flac. MIME parameters are ignored. Each browser chunk must be a standalone file. The backend checks MIME, size and non-empty content, but does not decode or verify the audio container. The multipart body is bounded to the configured file limit plus 1 MiB of form overhead before parsing, including for streamed requests; the file itself is checked separately. A real ASR adapter must decode and reject malformed content before returning. Mock mode intentionally accepts arbitrary nonempty bytes and must not be used to validate recordings.
+Accepted types: audio/webm, ogg, mp4, x-m4a, mpeg, wav, x-wav, flac, x-flac (parameters ignored). Each part must be a complete file. Limit: `MAX_AUDIO_BYTES` (default 25 MiB).
 
-Example with curl (replace ID):
+| Outcome | HTTP | Stored | Part fields |
+|---|---|---|---|
+| Speech recognised and translated | 201 | yes | `status: completed`, `original_text`, `translated_text`, `asr_provider`, `mt_provider` |
+| Silence | 201 | yes | `status: empty`, `error_code: NO_SPEECH`, empty texts |
+| Recognised, translation failed | 201 | yes | `status: failed`, `error_code: MT_FAILED`, `original_text` kept, `translated_text` empty. Sending the same `sequence_number` again **replaces** it |
+| Recognition failed | 4xx/5xx | no | `ASR_FAILED` 502, `ASR_TIMEOUT` 504, `ASR_RATE_LIMITED` 429, `ASR_UNAVAILABLE` 503, `ASR_AUTH_FAILED` 503 (no key), `INVALID_AUDIO` 422, `EMPTY_AUDIO` 400. The sequence number stays free for a retry |
+| Upload problem | 4xx | no | `UNSUPPORTED_AUDIO_FORMAT` 415, `AUDIO_TOO_LARGE` 413, `DUPLICATE_SEQUENCE` 409, `SESSION_FINISHED` 409 |
+
+### Summary
+
+Fields: `status`, `overview`, `key_points` (`[{title, points[]}]`), `decisions`, `action_items`, `open_questions`, `markdown`, `provider` (`groq`, `local`, `mock`), `model`, `ai_generated` (false only for the labelled mock), `error_code`, `message`, `created_at`, `updated_at`.
+
+The summary is written only from the transcript (an English translation is used when the meeting was not in English). Two checks keep it from inventing content:
+
+- under 25 recognised words, the model is not asked: `failed` / `TRANSCRIPT_TOO_SHORT`;
+- each statement must share at least half of its content words with the transcript, otherwise it is removed; if the overview itself is unsupported, nothing is saved: `failed` / `SUMMARY_UNGROUNDED`. This check is lexical: it removes statements whose words never occur in the meeting, but it cannot prove the rest correct.
+
+Other failure codes: `EMPTY_TRANSCRIPT` (only silence), `SUMMARY_TIMEOUT`, `SUMMARY_RATE_LIMITED`, `SUMMARY_UNAVAILABLE`, `SUMMARY_AUTH_FAILED` (no Groq key), `SUMMARY_FAILED`, `SUMMARY_INTERRUPTED` (the server restarted while writing it). A failed summary can be requested again.
+
+### Example (curl)
 
 ```sh
-curl -X POST http://127.0.0.1:8000/api/sessions -H "Content-Type: application/json" -d '{"source_language":"en","target_language":"tr"}'
-curl -X POST http://127.0.0.1:8000/api/sessions/ID/segments -F "audio=@chunk.webm;type=audio/webm" -F "sequence_number=1" -F "chunk_start_ms=0" -F "duration_ms=3200"
-curl http://127.0.0.1:8000/api/sessions/ID/transcript
+B=http://127.0.0.1:8000
+curl -s -X POST $B/api/sessions -H "Content-Type: application/json" \
+  -d '{"source_language":"en","target_language":"tr","title":"Weekly sync"}'
+# -> {"session_id":"ID", ..., "session_token":"TOKEN"}
+curl -s -X POST $B/api/sessions/ID/segments -H "X-Session-Token: TOKEN" \
+  -F "audio=@part1.wav;type=audio/wav" -F sequence_number=1 -F chunk_start_ms=0 -F duration_ms=5000
+curl -s -X POST $B/api/sessions/ID/finish  -H "X-Session-Token: TOKEN"
+curl -s -X POST $B/api/sessions/ID/summary -H "X-Session-Token: TOKEN"
+curl -s -X DELETE $B/api/sessions/ID       -H "X-Session-Token: TOKEN"
 ```
 
-Errors have `{"error_code":"SESSION_NOT_FOUND","message":"The requested meeting session does not exist."}`. Invalid input is 400 or 422, unknown session 404, finished or duplicate sequence 409, too large 413, unsupported MIME 415, adapter failure 502, unavailable adapters 503, timeout 504, storage/unexpected error 500. Failures use `ASR_FAILED`, `ASR_TIMEOUT`, `MT_FAILED` and `INVALID_AUDIO` where applicable. A failed segment is not stored; retry its sequence. Finish/delete can proceed during inference: an in-flight segment is discarded if the session is no longer active at commit. Timeouts cannot cancel a synchronous worker thread; adapters must avoid side effects and manage their own resources.
+## For developers
 
-## Integration boundaries
-
-- Member 2: the real HTTP client uses these paths and multipart field names; configure its API base URL and real mode. When that client connects to a mock backend, the UI does not show its demo banner because the banner only follows the frontend mode. Mock text and `provider` identify mocked results, but coordinate a backend-mode indicator with T02 before a demonstration. The frontend recognizes `ASR_TIMEOUT` and `MT_FAILED` as retryable; other backend-specific codes currently use generic messages and may not offer retry.
-- Member 4: the separate T04 branch exposes `atranscribe(data, language=..., offset_ms=..., prompt=...)`, with session-relative result segments. Supply a wrapper implementing `contracts.ASR.transcribe`, declare `validates_audio = True`, map T04 decoded segments to `TranscriptionResult`, and translate `ASRError(INVALID_AUDIO)` to `InvalidAudioError`. Map other ASR errors without exposing provider messages. Initialize the real adapter once and disable T04 mock fallback in real mode. T04 decodes with PyAV before inference. T04 is not merged or wired here.
-- Member 5: supply `Translator.translate(text, source_language, target_language) -> str` and raise on failure; no production translation model is included.
-- Member 6: replace `MemoryStorage` with an implementation of `contracts.Storage`; atomically reserve unique sequences, check active status at save, and delete session plus segments. Coordinate transaction and multi-process semantics.
-
-Inject adapters and storage through `create_app(settings, storage, asr, translator)`. `BACKEND_MODE=real` without both injected adapters returns 503; it never automatically falls back to mocks. An injected real ASR adapter must declare `validates_audio=True`; this is an integration contract, not proof that an arbitrary adapter actually validates. Test the selected adapter with malformed files before deployment. Real-mode configuration is explicit injection through an application factory, not an environment-only provider loader. Real providers and persistence have not been tested.
+- `create_app(settings, storage, asr, translator, summarizer)` builds an app for tests. Its `Settings` dataclass has tokens and the rate limit **off** and uses in-memory storage, so member 3's tests run unchanged. `create_live_app()` turns both on and uses the database.
+- `BACKEND_MODE=mock` gives labelled fake text (`[MOCK] ...`) and a mock summary marked `ai_generated: false`. Real mode never falls back to mocks silently.
+- A real ASR adapter must declare `validates_audio = True` and reject audio it cannot decode.
+- Translators may return a `str` or `contracts.TranslationOutput(text, provider)`.
 
 ---
 
-# T06 secure API (app.main_secure, not yet the default)
+# T06 standalone secure API (`app.main_secure`)
+
+T06's own app is kept for its tests. Its **transcript export** endpoint below is not yet part of the served app; the website exports `.txt` in the browser.
 
 
 This document defines the contract, `curl` examples, and Frontend (R2 — React + TypeScript + Vite) integration for the `GET /api/sessions/{id}/export` endpoint.

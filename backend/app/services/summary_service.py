@@ -28,7 +28,30 @@ _MESSAGES = {
     "SUMMARY_FAILED": "The summary could not be generated.",
     "SUMMARY_NOT_CONFIGURED": "No summary service is configured on the server.",
     "SUMMARY_INTERRUPTED": "The summary was interrupted (the server restarted). Try again.",
+    "TRANSCRIPT_TOO_SHORT": "The meeting is too short to summarise: too few words were recognised.",
+    "SUMMARY_UNGROUNDED": "The model's summary was not supported by the transcript, so it was not saved. Try again.",
 }
+
+#: Below this many recognised words a summary would be mostly invented.
+MIN_WORDS = 25
+#: Share of a bullet's content words that must occur in the transcript.
+MIN_BULLET_SUPPORT = 0.5
+MIN_OVERVIEW_SUPPORT = 0.34
+
+# Words that say nothing about the content: summary vocabulary and common English.
+_GENERIC = set("""
+about above after again against also among another anyone anything around because been before being below
+between both could did does doing done down during each either else even every first from further have
+having here into just like make made many more most much must need needs next none only other others over
+same should since some still such than that their them then there these they this those through under
+until upon very want were what when where which while whom whose will with within without would your yours
+meeting meetings discussed discussion discuss discussing talked talk talking about agreed agree mentioned
+mention topic topics summary overview main outcome outcomes group team members participants speaker speakers
+people person everyone someone stated owner date items item action actions decision decisions question
+questions open point points update updates note notes general various several also part parts time today
+""".split())
+_WORD = re.compile(r"[a-zçğıöşü]+(?:'[a-z]+)?")
+_STAMP = re.compile(r"\[\d{1,2}:\d{2}(?::\d{2})?\]")
 _NONE = re.compile(r"^\s*(none stated\.?|none\.?|-?\s*none stated\.?)\s*$", re.I)
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
 
@@ -84,6 +107,77 @@ def parse_sections(markdown: str) -> dict:
     }
 
 
+def _content_words(text: str) -> list[str]:
+    words = _WORD.findall(_STAMP.sub(" ", text.lower()))
+    return [w for w in words if len(w) >= 4 and w not in _GENERIC]
+
+
+def _stem(word: str) -> str:
+    return word[:5]  # "decided"/"decision", "release"/"releasing"
+
+
+def support(text: str, vocabulary: set[str]) -> float | None:
+    """Share of the text's content words that occur in the transcript (None: no content words)."""
+    words = _content_words(text)
+    if not words:
+        return None
+    return sum(_stem(w) in vocabulary for w in words) / len(words)
+
+
+def ground(fields: dict, transcript_text: str) -> tuple[dict, int]:
+    """Drop bullets the transcript does not support; returns (fields, number dropped).
+
+    Small models (and sometimes large ones) invent owners, tasks and topics,
+    especially for short meetings. This check is lexical, so it cannot prove
+    a statement true; it removes statements whose words never occur in the
+    meeting.
+    """
+    vocabulary = {_stem(w) for w in _content_words(transcript_text)}
+    dropped = 0
+
+    def keep(item: str) -> bool:
+        nonlocal dropped
+        score = support(item, vocabulary)
+        # No content words at all ("No action item stated [00:25]") says nothing: drop it too.
+        ok = score is not None and score >= MIN_BULLET_SUPPORT
+        dropped += not ok
+        return ok
+
+    out = dict(fields)
+    for key in ("decisions", "action_items", "open_questions"):
+        out[key] = [i for i in fields[key] if keep(i)]
+    points = []
+    for kp in fields["key_points"]:
+        kept = [p for p in kp.points if keep(p)]
+        if kept:
+            points.append(KeyPoint(title=kp.title, points=kept))
+    out["key_points"] = points
+    overview = fields["overview"]
+    if overview is not None:
+        score = support(overview, vocabulary)
+        if score is not None and score < MIN_OVERVIEW_SUPPORT:
+            out["overview"] = None
+            dropped += 1
+    return out, dropped
+
+
+def render_markdown(fields: dict) -> str:
+    """The stored Markdown, rebuilt from the checked sections (T04's headings)."""
+    def bullets(items: list[str]) -> str:
+        return "\n".join(f"- {i}" for i in items) if items else "None stated."
+    topics = "\n\n".join(
+        (f"### {k.title}\n" if k.title and k.title != "Topics" else "") + bullets(k.points) for k in fields["key_points"]
+    ) or "None stated."
+    return (
+        "# Meeting summary\n\n"
+        f"## Overview\n{fields['overview'] or 'None stated.'}\n\n"
+        f"## Topics discussed\n{topics}\n\n"
+        f"## Decisions\n{bullets(fields['decisions'])}\n\n"
+        f"## Action items\n{bullets(fields['action_items'])}\n\n"
+        f"## Open questions\n{bullets(fields['open_questions'])}\n"
+    )
+
+
 def summary_input(segments, source_language: str, target_language: str) -> list[dict]:
     """The transcript the summarizer reads. The prompts are English, so an
     English translation is used when the meeting itself was not in English."""
@@ -130,6 +224,9 @@ class SummaryService:
         rows = summary_input(self.storage.transcript(sid), session.source_language, session.target_language)
         if not rows:
             return self._failed(sid, "EMPTY_TRANSCRIPT")
+        transcript_text = " ".join(r["text"] for r in rows)
+        if len(_WORD.findall(transcript_text.lower())) < MIN_WORDS:
+            return self._failed(sid, "TRANSCRIPT_TOO_SHORT")
         from app.services.summary import SummaryError
         try:
             result = await asyncio.wait_for(self.summarizer.asummarize(rows), self.timeout)
@@ -145,8 +242,15 @@ class SummaryService:
         if not fields["overview"] and not fields["key_points"]:
             log.warning("Summary from %s had no usable sections", result.provider)
             return self._failed(sid, "SUMMARY_FAILED", provider=result.provider)
+        if result.provider != "mock":  # the mock copies transcript lines and is labelled as fake
+            fields, dropped = ground(fields, transcript_text)
+            if dropped:
+                log.warning("Summary from %s: removed %d statements not supported by the transcript", result.provider, dropped)
+            if not fields["overview"]:
+                return self._failed(sid, "SUMMARY_UNGROUNDED", provider=result.provider)
+        markdown = result.markdown if result.provider == "mock" else render_markdown(fields)
         return self.storage.save_summary(MeetingSummary(
-            session_id=sid, status="completed", markdown=result.markdown, provider=result.provider,
+            session_id=sid, status="completed", markdown=markdown, provider=result.provider,
             model=result.model, ai_generated=result.provider != "mock", **fields))
 
     def _failed(self, session_id: str, code: str, provider: str | None = None) -> MeetingSummary:

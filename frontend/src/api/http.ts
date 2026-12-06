@@ -51,6 +51,7 @@ export interface RequestOptions {
   json?: unknown
   signal?: AbortSignal
   timeoutMs?: number
+  headers?: Record<string, string>
 }
 
 export async function request<T>(baseUrl: string, path: string, opts: RequestOptions = {}): Promise<T> {
@@ -64,7 +65,7 @@ export async function request<T>(baseUrl: string, path: string, opts: RequestOpt
     controller.abort()
   }, opts.timeoutMs ?? 30_000)
 
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers }
   let body = opts.body
   if (opts.json !== undefined) {
     headers['Content-Type'] = 'application/json'

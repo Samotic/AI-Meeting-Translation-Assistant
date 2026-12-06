@@ -1,7 +1,7 @@
 import type { MeetingSession, TranscriptSegment } from '../types/api'
 import { formatTimeRange } from './format'
 import { languageName } from './languages'
-import { isFailedSegment, isSilentSegment, orderSegments } from './segments'
+import { isFailedSegment, isSilentSegment, isTranslationFailed, orderSegments } from './segments'
 
 export interface ExportOptions {
   /** Shown in the header so demo output is never mistaken for real output. */
@@ -40,7 +40,11 @@ export function buildTranscriptText(
   for (const seg of usable) {
     const time = formatTimeRange(seg.start_ms, seg.end_ms)
     lines.push(`[#${seg.sequence_number}${time ? ` · ${time}` : ''}]`)
-    if (isFailedSegment(seg)) {
+    if (isTranslationFailed(seg)) {
+      // Speech was recognised but the translation failed (MT_FAILED).
+      lines.push(`${src.toUpperCase()}: ${seg.original_text}`)
+      lines.push(`${tgt.toUpperCase()}: (Translation failed${seg.error_code ? `: ${seg.error_code}` : ''})`)
+    } else if (isFailedSegment(seg)) {
       lines.push(`(Processing failed${seg.error_code ? `: ${seg.error_code}` : ''})`)
     } else {
       lines.push(`${src.toUpperCase()}: ${seg.original_text}`)

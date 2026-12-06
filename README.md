@@ -3,10 +3,27 @@
 **SENG 481 — Introduction to Generative AI · Project P01 · Team of seven students**
 
 > [!IMPORTANT]
-> **Project status: planning and architecture phase.**
-> This repository currently contains documentation only. No application code has been written yet. Every feature, endpoint, data model, technology, and schedule item described here is a **proposal** that still requires team agreement and confirmation of the instructor's requirements.
+> **Project status: working MVP on branch `integration/final-live-meeting-mvp`.**
+> The sections after "Current state" are the original planning document. Where they differ from the code, the code and the documents linked below are correct.
 
-The AI Meeting Translation Assistant is a proposed web application that captures spoken language during a meeting, transcribes it, translates it into a selected language, and displays the original and translated transcripts side by side.
+The AI Meeting Translation Assistant is a web application that captures spoken language during a meeting, transcribes it, translates it into a selected language, displays the original and translated transcripts side by side, and writes an AI summary when the meeting ends.
+
+## Current state (integration branch)
+
+| | |
+|---|---|
+| Run it | [docs/LIVE_MEETING_MVP.md](docs/LIVE_MEETING_MVP.md): setup, run, tests; works offline without any API key after a one-time model download |
+| API | [docs/api.md](docs/api.md) |
+| Privacy | [docs/privacy.md](docs/privacy.md): what is stored, where audio is processed (local, or Groq when a key is set) |
+| Demo | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) |
+
+Working: live recording in 5–20 s parts, English ↔ Turkish speech recognition (Whisper: local `faster-whisper` or Groq) and translation (OPUS-MT locally, or Groq), side-by-side transcript, an end-of-meeting summary (Groq or offline Qwen2.5-1.5B, with checks against invented content), meetings stored in a database (SQLite by default) that survive a restart, history, delete, `.txt` export, per-meeting access tokens, rate limiting, a privacy notice before recording, and CI (`.github/workflows/ci.yml`).
+
+```
+python3.12 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt -r backend/requirements-mt.txt
+cd backend && ../.venv/bin/python -m uvicorn app.main:app      # API on :8000
+cd frontend && npm install && npm run dev                       # website on :5173
+```
 
 ## Table of Contents
 

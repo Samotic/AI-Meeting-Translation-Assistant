@@ -1,4 +1,5 @@
-import { ArrowLeft, Calendar, Clock, Download, Hash, Trash2 } from 'lucide-react'
+import { ArrowLeft, Calendar, Clock, Download, Hash, Square, Trash2 } from 'lucide-react'
+import { SummaryPanel } from '../components/summary/SummaryPanel'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, useApi } from '../api'
@@ -21,6 +22,7 @@ export function TranscriptPage() {
   const navigate = useNavigate()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [finishing, setFinishing] = useState(false)
   const demo = api.mode === 'mock'
 
   const result = useAsync(
@@ -62,6 +64,20 @@ export function TranscriptPage() {
   const { session, segments } = result.data
   const date = formatDateTime(session.created_at)
   const duration = formatDuration(session.duration_ms ?? durationBetween(session.created_at, session.ended_at))
+
+  /** A meeting left open (e.g. the page was reloaded while recording) can be finished here. */
+  async function handleFinish() {
+    setFinishing(true)
+    try {
+      await api.finishSession(session.session_id)
+      toast('Meeting finished.', 'success')
+      result.reload()
+    } catch (err) {
+      toast(`Could not finish the meeting. ${err instanceof Error ? err.message : ''}`, 'error')
+    } finally {
+      setFinishing(false)
+    }
+  }
 
   async function handleDelete() {
     setDeleting(true)
@@ -121,6 +137,11 @@ export function TranscriptPage() {
           </dl>
         </div>
         <div className="flex shrink-0 gap-2">
+          {session.status === 'active' && (
+            <Button onClick={() => void handleFinish()} disabled={finishing} icon={<Square aria-hidden className="size-4 fill-current" />}>
+              {finishing ? 'Finishing…' : 'Finish meeting'}
+            </Button>
+          )}
           <Button
             variant="primary"
             icon={<Download aria-hidden className="size-4" />}
@@ -141,6 +162,15 @@ export function TranscriptPage() {
         <TranscriptPanels rows={segments.map(rowFromSegment)} source={session.source_language} target={session.target_language} badge={demo ? <DemoBadge /> : undefined} />
       )}
 
+      {session.status === 'active' ? (
+        <p className="rounded-xl border border-sky-400/25 bg-sky-400/[0.06] px-4 py-3 text-sm text-sky-100">
+          This meeting was not finished (for example, the page was reloaded while recording). Recording cannot continue in a new page; press{' '}
+          <strong>Finish meeting</strong> to close it and write its summary.
+        </p>
+      ) : (
+        <SummaryPanel key={session.session_id} sessionId={session.session_id} finished={session.status === 'finished'} />
+      )}
+
       <ConfirmDialog
         open={confirmDelete}
         title="Delete this meeting?"
@@ -150,7 +180,7 @@ export function TranscriptPage() {
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void handleDelete()}
       >
-        The meeting and its transcript will be permanently deleted from the server. Export it first if you want to keep a copy.
+        The meeting, its transcript and its summary will be permanently deleted from the server. Export it first if you want to keep a copy.
       </ConfirmDialog>
     </div>
   )

@@ -40,7 +40,7 @@ export function HistoryPage() {
         <EmptyState
           icon={<History aria-hidden className="size-6" />}
           title="Meeting history is not available yet"
-          description="The backend does not provide a session list (GET /api/sessions) yet. A finished meeting can still be opened from the Live Meeting page right after it ends."
+          description="The backend does not provide the meeting lookup (POST /api/sessions/lookup). A finished meeting can still be opened from the Live Meeting page right after it ends."
         />
       ) : (
         <ErrorState title="Could not load meetings" message={result.error instanceof Error ? result.error.message : 'Unknown error'} onRetry={result.reload} />
@@ -65,7 +65,7 @@ export function HistoryPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Meeting history</h1>
-        <p className="mt-1 text-sm text-muted">Open a meeting to read its transcript or download it as a text file.</p>
+        <p className="mt-1 text-sm text-muted">Meetings recorded in this browser. Open one to read its transcript and summary, or download it as a text file.</p>
       </div>
       {body}
       <ConfirmDialog
@@ -77,7 +77,7 @@ export function HistoryPage() {
         onCancel={() => setToDelete(null)}
         onConfirm={() => void confirmDelete()}
       >
-        “{toDelete ? sessionTitle(toDelete) : ''}” and its transcript will be permanently deleted from the server.
+        “{toDelete ? sessionTitle(toDelete) : ''}”, its transcript and its summary will be permanently deleted from the server.
       </ConfirmDialog>
     </div>
   )
