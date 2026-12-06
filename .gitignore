@@ -308,3 +308,8 @@ pretrained_models/
 
 logs/
 *.log
+
+# Datasets (T06, see data/README.md): downloaded public corpora and consented
+# team recordings stay local. data/samples/ and data/scripts/ stay tracked.
+data/raw/
+data/recordings/
