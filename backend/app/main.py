@@ -36,7 +36,12 @@ def create_app(settings=None, storage=None, asr=None, translator=None):
     app.include_router(router)
 
     @app.get("/health", tags=["health"])
-    def health(): return {"status": "ok", "mode": settings.mode}
+    def health():
+        body = {"status": "ok", "mode": settings.mode}
+        if asr is not None and translator is not None and settings.mode == "real":
+            body["asr"] = getattr(asr, "name", type(asr).__name__)
+            body["translation"] = getattr(translator, "name", type(translator).__name__)
+        return body
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
@@ -52,4 +57,44 @@ def create_app(settings=None, storage=None, asr=None, translator=None):
         return JSONResponse(status_code=500, content={"error_code": "INTERNAL_ERROR", "message": "An internal error occurred."})
     return app
 
-app = create_app()
+def create_live_app(settings=None):
+    """The app that `uvicorn app.main:app` serves.
+
+    BACKEND_MODE=mock: labelled fake text, nothing loaded.
+    BACKEND_MODE=real (default): T04 speech recognition and T05 translation,
+    chosen by ASR_PROVIDER / MT_PROVIDER (see app/services/live_adapters.py).
+    The repository's .env is read first if present; real environment
+    variables win.
+    """
+    _load_dotenv()
+    settings = settings or Settings()
+    if settings.mode != "real":
+        return create_app(settings=settings)
+    from app.services.live_adapters import build_live_adapters
+
+    asr, translator = build_live_adapters()
+    return create_app(settings=settings, asr=asr, translator=translator)
+
+
+def _load_dotenv():
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
+    from pathlib import Path
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+
+
+_live_app = None
+
+
+def __getattr__(name):
+    # `uvicorn app.main:app` reads this attribute. Building it lazily keeps
+    # `from app.main import create_app` (tests) from loading speech and
+    # translation models.
+    global _live_app
+    if name == "app":
+        if _live_app is None:
+            _live_app = create_live_app()
+        return _live_app
+    raise AttributeError(name)

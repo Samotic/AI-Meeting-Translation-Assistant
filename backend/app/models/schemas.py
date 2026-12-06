@@ -24,7 +24,7 @@ class TranscriptSegment(BaseModel):
     target_language: str
     original_text: str
     translated_text: str
-    status: Literal["completed"] = "completed"
+    status: Literal["completed", "empty"] = "completed"
     error_code: str | None = None
     created_at: datetime
     provider: str

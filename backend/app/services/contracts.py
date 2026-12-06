@@ -16,6 +16,15 @@ class ASR(Protocol):
 class InvalidAudioError(Exception):
     """Adapter rejected audio that could not be decoded."""
 
+class NoSpeechError(Exception):
+    """Audio was valid but silent: stored as a quiet "empty" segment, not a failure."""
+
+class ServiceError(Exception):
+    """Adapter failure with a stable error code and HTTP status for the client."""
+    def __init__(self, code: str, message: str, status: int = 502):
+        super().__init__(message)
+        self.code, self.message, self.status = code, message, status
+
 class Translator(Protocol):
     def translate(self, text: str, source_language: str, target_language: str) -> str: ...
 
