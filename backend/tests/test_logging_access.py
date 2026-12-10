@@ -29,3 +29,16 @@ def test_secrets_in_the_request_line_are_redacted():
     SensitiveDataFilter().filter(record)
     line = AccessFormatter(fmt="%(request_line)s", use_colors=False).format(record)
     assert "sk-live-123" not in line and "abc" not in line and "[REDACTED]" in line
+
+
+def test_uvicorn_colour_message_keeps_its_values():
+    # uvicorn logs "Started server process [%d]" with a coloured copy in
+    # `color_message`; a colour terminal printed "[%d]" after the filter.
+    from uvicorn.logging import DefaultFormatter
+
+    record = logging.LogRecord("uvicorn.error", logging.INFO, __file__, 1,
+                               "Started server process [%d]", (4242,), None)
+    record.color_message = "Started server process [\x1b[36m%d\x1b[0m]"
+    SensitiveDataFilter().filter(record)
+    line = DefaultFormatter(fmt="%(message)s", use_colors=True).format(record)
+    assert "4242" in line and "%d" not in line

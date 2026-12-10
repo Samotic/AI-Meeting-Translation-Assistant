@@ -84,6 +84,16 @@ class SensitiveDataFilter(logging.Filter):
         except Exception:
             rendered = str(record.msg)
 
+        # uvicorn prints `color_message` (same format, same args) on a colour
+        # terminal; render it too, or it shows "[%d]" once args are dropped.
+        color_message = record.__dict__.get("color_message")
+        if isinstance(color_message, str) and record.args:
+            try:
+                color_message = color_message % record.args
+            except Exception:
+                color_message = rendered
+            record.__dict__["color_message"] = sanitize_log_text(color_message)
+
         record.msg = sanitize_log_text(rendered)
         record.args = None
         return True
