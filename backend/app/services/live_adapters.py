@@ -47,16 +47,17 @@ class SpeechRecognizer:
     """contracts.ASR backed by the T04 service (app.services.asr)."""
 
     validates_audio = True  # T04 decodes every chunk with PyAV and rejects bad audio
+    accepts_prompt = True  # the previous part's text, as context across part borders
 
     def __init__(self, adapter):
         self.adapter = adapter
         self.name = f"{adapter.name}:{adapter.model}" if getattr(adapter, "model", "") else adapter.name
 
-    def transcribe(self, audio: bytes, language: str, offset_ms: int, duration_ms: int) -> TranscriptionResult:
+    def transcribe(self, audio: bytes, language: str, offset_ms: int, duration_ms: int, prompt: str | None = None) -> TranscriptionResult:
         from app.services.asr import ASRError
 
         try:
-            result = self.adapter.transcribe(audio, language=language, offset_ms=offset_ms)
+            result = self.adapter.transcribe(audio, language=language, offset_ms=offset_ms, prompt=prompt)
         except ASRError as err:
             code = err.code.value
             if code == "NO_SPEECH":

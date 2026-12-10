@@ -238,6 +238,40 @@ class Talk:
         return TranscriptionResult(line, offset_ms, offset_ms + duration_ms, provider="talk")
 
 
+def test_previous_part_text_is_sent_as_context(db_url):
+    """Groq's Whisper dropped the half-sentence at the start of a part when it
+    had no context (real run, 10 Dec 2026); T04's adapters accept the previous
+    part's text as a prompt."""
+    seen: list[tuple[int, str | None]] = []
+
+    class ContextASR:
+        name = "ctx"
+        accepts_prompt = True
+        def transcribe(self, audio, language, offset_ms, duration_ms, prompt=None):
+            seen.append((offset_ms, prompt))
+            return TranscriptionResult(f"Line at {offset_ms}.", offset_ms, offset_ms + duration_ms)
+
+    class PlainASR(Talk):  # no accepts_prompt: must never get a prompt argument
+        pass
+
+    class MT:
+        name = "mt"
+        def translate(self, text, *a):
+            return "çeviri"
+
+    with TestClient(create_app(settings=Settings(mode="mock", require_session_token=True), storage=open_database(), asr=ContextASR(), translator=MT())) as c:
+        sid, auth = new_meeting(c)
+        for seq in (1, 2, 3):
+            assert send(c, sid, auth, seq, (seq - 1) * 5000).status_code == 201
+        assert send(c, sid, auth, 5, 20000).status_code == 201  # part 4 missing: no context
+    assert seen == [(0, None), (5000, "Line at 0."), (10000, "Line at 5000."), (20000, None)]
+
+    with TestClient(create_app(settings=Settings(mode="mock", require_session_token=True), storage=open_database(), asr=PlainASR(), translator=MT())) as c:
+        sid, auth = new_meeting(c)
+        assert send(c, sid, auth, 1).status_code == 201
+        assert send(c, sid, auth, 2, 5000).status_code == 201
+
+
 def talk_meeting(c):
     sid, auth = new_meeting(c)
     for seq in range(1, 5):
