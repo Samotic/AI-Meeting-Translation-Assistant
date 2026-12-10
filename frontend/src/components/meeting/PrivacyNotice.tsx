@@ -26,7 +26,7 @@ export function PrivacyNotice({
       <ul className="space-y-2 text-muted">
         <li>The microphone is used only while this meeting is recording. Tell the other participants that you are recording.</li>
         <li className="flex gap-2">
-          {cloud ? <Cloud aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-300" /> : <HardDrive aria-hidden className="mt-0.5 size-4 shrink-0 text-sky-300" />}
+          {cloud ? <Cloud aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-300" /> : <HardDrive aria-hidden className="mt-0.5 size-4 shrink-0 text-cyan" />}
           <span>{processingText(info, demo)}</span>
         </li>
         <li>
@@ -35,7 +35,7 @@ export function PrivacyNotice({
         </li>
       </ul>
       <label className="flex items-center gap-2 font-medium text-ink">
-        <input type="checkbox" className="size-4 accent-indigo-500" checked={accepted} onChange={(e) => onAcceptedChange(e.target.checked)} />
+        <input type="checkbox" className="size-4 accent-cyan-hi" checked={accepted} onChange={(e) => onAcceptedChange(e.target.checked)} />
         I understand and the participants agree to be recorded
       </label>
     </section>

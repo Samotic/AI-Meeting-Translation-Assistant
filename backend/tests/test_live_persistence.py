@@ -416,6 +416,30 @@ def test_parse_sections_and_english_input():
     assert summary_input(segs, "en", "tr")[0]["text"] == "Merhaba"
 
 
+def test_parse_sections_with_glued_or_single_hash_headings():
+    # Real output of the offline model (7 Dec 2026 run): the next heading was
+    # glued to the last bullet and written with one "#", so action items and
+    # the heading text ended up under Decisions.
+    raw = (
+        "# Meeting summary\n\n## Overview\nThe team agreed to release on Friday.\n\n"
+        "## Decisions\n- Release version 2 on Friday.\n"
+        "- The marketing email goes out on Monday. # Action items\n"
+        "- Daniel - write release notes by Thursday [00:15]\n"
+        "- Maria - check Android build tomorrow [00:25] # Open questions\n"
+        "None stated.\n"
+    )
+    fields = parse_sections(raw)
+    assert fields["decisions"] == ["Release version 2 on Friday.", "The marketing email goes out on Monday."]
+    assert fields["action_items"] == ["Daniel - write release notes by Thursday [00:15]", "Maria - check Android build tomorrow [00:25]"]
+    assert fields["open_questions"] == []
+    assert fields["overview"] == "The team agreed to release on Friday."
+
+    single = parse_sections("# Overview\nShip it.\n# Decisions\n- Ship on Friday\n### Action items:\n- Daniel writes notes\n")
+    assert (single["overview"], single["decisions"], single["action_items"]) == ("Ship it.", ["Ship on Friday"], ["Daniel writes notes"])
+    # A "#" that is not one of the five headings stays part of the text.
+    assert parse_sections("## Decisions\n- Use channel #general for updates\n")["decisions"] == ["Use channel #general for updates"]
+
+
 def test_offline_summarizer_missing_model_and_fallback(tmp_path):
     missing = LocalSummarizer(model_dir=tmp_path / "none")
     assert not missing.available()

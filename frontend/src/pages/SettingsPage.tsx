@@ -33,18 +33,19 @@ export function SettingsPage() {
   }, [api])
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Settings</h1>
+        <p className="hud-label">Configuration</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Settings</h1>
         <p className="mt-1 text-sm text-muted">The frontend values come from its environment file; the processing details come from the backend.</p>
       </div>
 
       <section className="surface-card p-5">
         <h2 className="flex items-center gap-2 font-semibold">
-          {mock ? <FlaskConical aria-hidden className="size-4 text-amber-300" /> : <Server aria-hidden className="size-4 text-sky-300" />}
+          {mock ? <FlaskConical aria-hidden className="size-4 text-amber-300" /> : <Server aria-hidden className="size-4 text-cyan" />}
           Backend connection
         </h2>
-        <dl className="mt-2 divide-y divide-line">
+        <dl className="mt-2 divide-y divide-line/70">
           <Row label="Mode (VITE_API_MODE)" value={mock ? <span className="text-amber-200">Demo: simulated results</span> : 'Real backend'} />
           <Row label="Backend URL (VITE_API_BASE_URL)" value={<span className="font-mono">{mock ? '— (not used in demo mode)' : config.apiBaseUrl}</span>} />
           {!mock && (

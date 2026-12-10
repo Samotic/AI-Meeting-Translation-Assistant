@@ -18,26 +18,20 @@ function LanguageSelect({
 }) {
   const id = useId()
   return (
-    <div className="min-w-0 flex-1 sm:flex-none">
+    <div className="min-w-0 flex-1">
       <label htmlFor={id} className="mb-1 block text-[11px] font-medium tracking-wide text-muted uppercase">
         {label}
       </label>
       <div className="relative">
-        <span
-          aria-hidden
-          className={cx(
-            'pointer-events-none absolute top-1/2 left-3 hidden -translate-y-1/2 rounded-md sm:inline px-1.5 py-0.5 font-mono text-[11px] font-semibold',
-            tone === 'sky' ? 'bg-sky-400/15 text-sky-200' : 'bg-violet-400/20 text-violet-200',
-          )}
-        >
-          {value.toUpperCase()}
-        </span>
         <select
           id={id}
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
-          className="h-11 w-full appearance-none rounded-xl border border-line bg-card pr-9 pl-3 text-sm sm:pl-14 font-medium text-ink hover:border-muted/50 disabled:cursor-not-allowed disabled:opacity-60 sm:w-48"
+          className={cx(
+            'h-11 w-full appearance-none rounded-xl border border-line border-l-2 bg-surface/70 pr-8 pl-3 text-sm font-medium text-ink hover:border-line-hi disabled:cursor-not-allowed disabled:opacity-60',
+            tone === 'sky' ? 'border-l-cyan/70' : 'border-l-teal/70',
+          )}
         >
           {LANGUAGES.map((l) => (
             <option key={l.code} value={l.code}>
@@ -61,7 +55,7 @@ export function LanguageControls({
   disabled?: boolean
 }) {
   return (
-    <div className="flex items-end gap-2" role="group" aria-label="Meeting languages">
+    <div className="flex w-full items-end gap-2" role="group" aria-label="Meeting languages">
       <LanguageSelect
         label="Spoken language"
         value={pair.source}

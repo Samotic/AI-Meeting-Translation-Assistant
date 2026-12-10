@@ -61,7 +61,7 @@ cd frontend
 npm run dev
 ```
 
-`GET http://127.0.0.1:8000/health` shows the active providers and whether a cloud service is used. Demo walkthrough: [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+`GET http://127.0.0.1:8000/health` shows the active providers and whether a cloud service is used. Demo walkthrough: [DEMO_SCRIPT.md](DEMO_SCRIPT.md). Interface design and what each state of the AI core means: [UI_DESIGN.md](UI_DESIGN.md).
 
 ## Automated tests
 
@@ -115,6 +115,9 @@ Found and fixed while running these tests:
 
 - The offline summary model invented a whole meeting ("John – send a survey", "next quarter's goals") for an 11-word greeting and for a 55-word goodbye message. Now a transcript under 25 words is not summarised, and statements whose words do not occur in the transcript are removed. If the overview itself is unsupported, nothing is saved (`SUMMARY_UNGROUNDED`). The check removed nothing from real meeting summaries in our tests.
 - T06's log filter broke every uvicorn access-log line (`TypeError`); fixed, with a test.
+- The offline model sometimes glued the next heading to a bullet (`... on Monday. # Action items`) or used `#` instead of `##`, so action items were listed under Decisions. The parser now recognises those headings; a test uses the real output.
+
+**Update, 10 Dec 2026 (AI core redesign, [UI_DESIGN.md](UI_DESIGN.md)):** backend 292 passed, 4 skipped; frontend typecheck, lint, 87 unit tests, build and 4 demo browser tests passed. One more real meeting was recorded through the redesigned interface with local models (screens checked at desktop and phone width). The real end-to-end suite (`e2e-real`, scenarios 1–9, local models, no Groq key) was re-run on the redesigned site and all 9 tests passed.
 
 ## Known limits
 

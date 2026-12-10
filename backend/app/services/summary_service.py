@@ -75,13 +75,23 @@ def _bullets(body: str) -> list[str]:
     return [i for i in items if i and not _NONE.match(i)]
 
 
+#: The sections T04's prompt asks for.
+_KNOWN = r"(overview|topics discussed|decisions|action items|open questions)"
+#: Small models sometimes glue the next heading to the end of a bullet
+#: ("... on Monday. # Action items") or use "#" instead of "##".
+_INLINE_HEADING = re.compile(rf"[ \t]+#{{1,3}}[ \t]*{_KNOWN}[ \t]*:?[ \t]*$", re.IGNORECASE | re.MULTILINE)
+_KNOWN_HEADING = re.compile(rf"^#{{1,3}}[ \t]*{_KNOWN}[ \t]*:?[ \t]*$", re.IGNORECASE)
+
+
 def parse_sections(markdown: str) -> dict:
     """Split T04's summary Markdown into the API's fields."""
+    markdown = _INLINE_HEADING.sub(lambda m: "\n## " + m.group(1), markdown)
     sections: dict[str, str] = {}
     current = None
     for line in markdown.splitlines():
-        m = re.match(r"^##\s+(.+?)\s*$", line)
-        if m and not line.startswith("###"):
+        known = _KNOWN_HEADING.match(line)
+        m = known or re.match(r"^##\s+(.+?)\s*$", line)
+        if m and (known or not line.startswith("###")):
             current = m.group(1).strip().lower()
             sections[current] = ""
         elif current is not None:

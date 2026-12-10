@@ -1,23 +1,38 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens. Midnight surfaces, cyan for the live signal / original
+ * speech, teal for translation and AI output. Glow is reserved for things
+ * that are actually active (the core while listening, the record control).
+ */
 @theme {
-  --color-bg: #0b1020;
-  --color-surface: #111a2e;
-  --color-card: #17223a;
-  --color-card-hi: #1c2945;
-  --color-line: #26334f;
-  --color-accent: #6366f1;
-  --color-accent-hi: #818cf8;
-  --color-sky: #38bdf8;
-  --color-violet: #8b5cf6;
-  --color-ink: #f8fafc;
-  --color-muted: #94a3b8;
-  --color-danger: #f43f5e;
-  --color-success: #34d399;
-  --color-warn: #fbbf24;
+  --color-bg: #060d17;
+  --color-surface: #091422;
+  --color-card: #0c1a2a;
+  --color-card-hi: #102234;
+  --color-line: #193449;
+  --color-line-hi: #24506b;
 
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-cyan: #65d9ff;
+  --color-cyan-hi: #39c4ff;
+  --color-teal: #78e3cc;
+  --color-accent: #39c4ff;
+  --color-accent-hi: #65d9ff;
+  /* Kept for older class names: sky = original speech, violet = translation. */
+  --color-sky: #65d9ff;
+  --color-violet: #78e3cc;
+
+  --color-ink: #e4f5ff;
+  --color-muted: #91aec2;
+  --color-faint: #5d7a8f;
+  --color-danger: #f16d79;
+  --color-success: #6fe0b0;
+  --color-warn: #f2c46d;
+
+  --font-sans: "Inter", "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -30,41 +45,101 @@
   body {
     min-height: 100dvh;
     font-family: var(--font-sans);
-    font-feature-settings: "cv11", "ss01";
+    font-feature-settings: "cv11", "ss01", "tnum";
     -webkit-font-smoothing: antialiased;
   }
   ::selection {
-    background: color-mix(in oklab, var(--color-accent) 45%, transparent);
+    background: color-mix(in oklab, var(--color-cyan) 35%, transparent);
   }
   :focus-visible {
-    outline: 2px solid var(--color-sky);
+    outline: 2px solid var(--color-cyan);
     outline-offset: 2px;
   }
 }
 
 @layer components {
+  /* Glass panel: the one surface style used everywhere. */
   .surface-card {
-    background: linear-gradient(180deg, color-mix(in oklab, var(--color-card) 92%, white 2%), var(--color-card));
+    background: linear-gradient(180deg, color-mix(in oklab, var(--color-card-hi) 70%, transparent), color-mix(in oklab, var(--color-surface) 85%, transparent));
     border: 1px solid var(--color-line);
     border-radius: 1rem;
+    backdrop-filter: blur(14px);
+    box-shadow: inset 0 1px 0 color-mix(in oklab, white 4%, transparent);
   }
   .glow-ring-sky {
-    border-color: color-mix(in oklab, var(--color-sky) 55%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-sky) 18%, transparent),
-      0 10px 40px -18px color-mix(in oklab, var(--color-sky) 70%, transparent);
+    border-color: color-mix(in oklab, var(--color-cyan) 30%, var(--color-line));
   }
   .glow-ring-violet {
-    border-color: color-mix(in oklab, var(--color-violet) 60%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-violet) 20%, transparent),
-      0 10px 40px -18px color-mix(in oklab, var(--color-violet) 75%, transparent);
+    border-color: color-mix(in oklab, var(--color-teal) 28%, var(--color-line));
+  }
+  /* Small uppercase label used for HUD captions. */
+  .hud-label {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-muted);
   }
   .app-backdrop {
     background:
-      radial-gradient(1100px 520px at 85% -10%, color-mix(in oklab, var(--color-accent) 16%, transparent), transparent 60%),
-      radial-gradient(800px 420px at 10% 110%, color-mix(in oklab, var(--color-sky) 8%, transparent), transparent 60%),
+      radial-gradient(900px 520px at 50% -12%, color-mix(in oklab, var(--color-cyan-hi) 11%, transparent), transparent 65%),
+      radial-gradient(700px 420px at 100% 110%, color-mix(in oklab, var(--color-teal) 6%, transparent), transparent 60%),
       var(--color-bg);
   }
+  /* Faint grid behind the core; gives depth without decoration. */
+  .hud-grid {
+    background-image:
+      linear-gradient(color-mix(in oklab, var(--color-line) 45%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in oklab, var(--color-line) 45%, transparent) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(closest-side, black, transparent);
+  }
 }
+
+/* ---------- Neural core ---------- */
+
+.core {
+  --spin: 90s;
+  --spin-rev: 140s;
+  --core-tone: var(--color-cyan);
+  --core-strength: 0.35;
+}
+.core[data-state="listening"] { --spin: 26s; --spin-rev: 40s; --core-strength: 0.85; }
+.core[data-state="processing"] { --spin: 9s; --spin-rev: 14s; --core-strength: 0.7; }
+.core[data-state="summarizing"] { --spin: 22s; --spin-rev: 30s; --core-tone: var(--color-teal); --core-strength: 0.7; }
+.core[data-state="paused"] { --spin: 240s; --spin-rev: 300s; --core-tone: var(--color-warn); --core-strength: 0.25; }
+.core[data-state="error"] { --core-tone: var(--color-danger); --core-strength: 0.45; }
+.core[data-state="starting"] { --spin: 14s; --spin-rev: 20s; --core-strength: 0.5; }
+
+.core-ring { transform-origin: 50% 50%; transform-box: view-box; }
+.core-spin { animation: core-rotate var(--spin) linear infinite; }
+.core-spin-rev { animation: core-rotate var(--spin-rev) linear infinite reverse; }
+.core[data-state="error"] .core-spin,
+.core[data-state="error"] .core-spin-rev { animation-play-state: paused; }
+
+.core-tone { color: var(--core-tone); transition: color 600ms var(--ease-out-soft); }
+.core-halo {
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--core-tone) calc(var(--core-strength) * 30%), transparent), transparent 72%);
+  transition: background 600ms var(--ease-out-soft);
+}
+
+/* Processing: a bright arc sweeping around the core. */
+.core-sweep { opacity: 0; transition: opacity 400ms; }
+.core[data-state="processing"] .core-sweep,
+.core[data-state="starting"] .core-sweep { opacity: 1; animation: core-rotate 2.4s linear infinite; }
+/* Summary: slow, deliberate breathing of the inner ring. */
+.core[data-state="summarizing"] .core-breathe { animation: core-breathe 3.2s ease-in-out infinite; }
+
+/* One-off pulse when a translated part arrives (real event, see NeuralCore). */
+.core-pulse { animation: core-pulse 1.1s var(--ease-out-soft) forwards; }
+
+@keyframes core-rotate { to { transform: rotate(360deg); } }
+@keyframes core-breathe { 0%, 100% { opacity: 0.35; transform: scale(0.97); } 50% { opacity: 1; transform: scale(1.02); } }
+@keyframes core-pulse { from { opacity: 0.9; transform: scale(0.82); } to { opacity: 0; transform: scale(1.18); } }
+
+/* New transcript lines fade up once. */
+.enter-up { animation: enter-up 420ms var(--ease-out-soft) both; }
+@keyframes enter-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -73,4 +148,5 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .core-spin, .core-spin-rev, .core-sweep, .core-breathe { animation: none !important; }
 }

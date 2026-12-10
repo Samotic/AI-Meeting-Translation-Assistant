@@ -1,8 +1,9 @@
-import { AlertCircle, Check, Copy, FileText, Languages, Loader2, RotateCw, VolumeX } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertCircle, AudioLines, Languages, Loader2, RotateCw, VolumeX } from 'lucide-react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cx } from '../../lib/cx'
 import { formatTimeRange } from '../../lib/format'
 import { languageName } from '../../lib/languages'
+import { CopyButton } from '../ui/CopyButton'
 
 export interface TranscriptRow {
   sequence: number
@@ -23,30 +24,10 @@ function rowText(rows: TranscriptRow[], field: 'original' | 'translation') {
     .join('\n')
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(t)
-  }, [copied])
+function RetryButton({ onClick }: { onClick: () => void }) {
   return (
-    <button
-      type="button"
-      disabled={!text}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text)
-          setCopied(true)
-        } catch {
-          /* clipboard blocked; nothing to do */
-        }
-      }}
-      className="rounded-lg p-1.5 text-muted hover:bg-white/5 hover:text-ink disabled:opacity-40"
-      aria-label={copied ? `${label} copied` : `Copy ${label.toLowerCase()}`}
-      title={copied ? 'Copied' : 'Copy'}
-    >
-      {copied ? <Check aria-hidden className="size-4 text-success" /> : <Copy aria-hidden className="size-4" />}
+    <button type="button" onClick={onClick} className="inline-flex items-center gap-1 rounded-md border border-cyan/30 px-1.5 py-0.5 text-xs font-medium text-cyan hover:bg-cyan/10">
+      <RotateCw aria-hidden className="size-3.5" /> Retry
     </button>
   )
 }
@@ -57,17 +38,21 @@ function Panel({
   rows,
   emptyText,
   badge,
+  live,
 }: {
   kind: 'original' | 'translation'
   language: string
   rows: TranscriptRow[]
   emptyText: string
   badge?: ReactNode
+  live: boolean
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const isOriginal = kind === 'original'
   const title = `${isOriginal ? 'Original' : 'Translation'} · ${languageName(language)}`
+  // The newest part that has text gets a quiet emphasis while the meeting is live.
+  const latest = live ? [...rows].reverse().find((r) => r.state === 'done')?.sequence : undefined
 
   useLayoutEffect(() => {
     const el = scrollRef.current
@@ -75,15 +60,15 @@ function Panel({
   }, [rows])
 
   return (
-    <section
-      aria-label={title}
-      className={cx('surface-card flex min-h-[16rem] flex-col overflow-hidden', isOriginal ? 'glow-ring-sky' : 'glow-ring-violet', !isOriginal && 'bg-gradient-to-b from-violet-500/[0.06] to-transparent')}
-    >
-      <header className="flex items-center gap-2 border-b border-line/70 px-4 py-3">
-        <span className={cx('grid size-7 place-items-center rounded-lg', isOriginal ? 'bg-sky-400/15 text-sky-300' : 'bg-violet-400/20 text-violet-200')}>
-          {isOriginal ? <FileText aria-hidden className="size-4" /> : <Languages aria-hidden className="size-4" />}
+    <section aria-label={title} className={cx('surface-card flex min-h-[18rem] flex-col overflow-hidden', isOriginal ? 'glow-ring-sky' : 'glow-ring-violet')}>
+      <header className="flex items-center gap-2.5 border-b border-line/70 px-4 py-3">
+        <span className={cx('grid size-8 place-items-center rounded-lg border', isOriginal ? 'border-cyan/30 bg-cyan/10 text-cyan' : 'border-teal/30 bg-teal/10 text-teal')}>
+          {isOriginal ? <AudioLines aria-hidden className="size-4" /> : <Languages aria-hidden className="size-4" />}
         </span>
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <div className="min-w-0">
+          <p className="hud-label">{isOriginal ? 'Original speech' : 'Translated speech'}</p>
+          <h2 className="text-sm font-semibold">{title}</h2>
+        </div>
         {badge}
         <span className="ml-auto">
           <CopyButton text={rowText(rows, kind)} label={title} />
@@ -95,20 +80,30 @@ function Panel({
           const el = e.currentTarget
           stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
         }}
-        className="max-h-[28rem] min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4"
+        className="max-h-[30rem] min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3"
         aria-live={isOriginal ? undefined : 'polite'}
         aria-relevant="additions"
+        tabIndex={0}
       >
         {rows.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted">{emptyText}</p>
+          <p className="py-8 text-center text-sm text-muted">{emptyText}</p>
         ) : (
           rows.map((r) => {
             const time = formatTimeRange(r.startMs, r.endMs)
+            const active = r.sequence === latest
             return (
-              <article key={r.sequence} className="group">
-                <p className="mb-1 flex items-center gap-2 font-mono text-[11px] text-muted">
-                  <span>#{r.sequence}</span>
+              <article
+                key={r.sequence}
+                className={cx(
+                  'enter-up rounded-xl border px-3 py-2.5 transition-colors',
+                  active ? (isOriginal ? 'border-cyan/35 bg-cyan/[0.06]' : 'border-teal/35 bg-teal/[0.06]') : 'border-transparent',
+                )}
+              >
+                <p className="mb-1 flex items-center gap-2 font-mono text-[11px] text-faint">
+                  <span className={isOriginal ? 'text-cyan/80' : 'text-teal/80'}>#{r.sequence}</span>
                   {time && <span>{time}</span>}
+                  <span className="ml-auto uppercase">{language}</span>
+                  {!isOriginal && r.state === 'done' && r.translation && <CopyButton text={r.translation} label={`Translation of part ${r.sequence}`} className="-my-1 p-1" />}
                 </p>
                 {r.state === 'pending' && (
                   <p className="flex items-center gap-2 text-sm text-muted">
@@ -123,13 +118,9 @@ function Panel({
                 )}
                 {r.state === 'failed' && (
                   <div className="flex flex-wrap items-center gap-2 text-sm text-rose-200">
-                    <AlertCircle aria-hidden className="size-4 shrink-0 text-rose-400" />
+                    <AlertCircle aria-hidden className="size-4 shrink-0 text-danger" />
                     <span>{r.error ?? 'Processing failed.'}</span>
-                    {isOriginal && r.onRetry && (
-                      <button type="button" onClick={r.onRetry} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-sky-300 hover:bg-white/5">
-                        <RotateCw aria-hidden className="size-3.5" /> Retry
-                      </button>
-                    )}
+                    {isOriginal && r.onRetry && <RetryButton onClick={r.onRetry} />}
                   </div>
                 )}
                 {r.state === 'translation-failed' && isOriginal && (
@@ -139,13 +130,9 @@ function Panel({
                 )}
                 {r.state === 'translation-failed' && !isOriginal && (
                   <div className="flex flex-wrap items-center gap-2 text-sm text-rose-200">
-                    <AlertCircle aria-hidden className="size-4 shrink-0 text-rose-400" />
+                    <AlertCircle aria-hidden className="size-4 shrink-0 text-danger" />
                     <span>{r.error ?? 'Translation failed for this part.'}</span>
-                    {r.onRetry && (
-                      <button type="button" onClick={r.onRetry} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-sky-300 hover:bg-white/5">
-                        <RotateCw aria-hidden className="size-3.5" /> Retry
-                      </button>
-                    )}
+                    {r.onRetry && <RetryButton onClick={r.onRetry} />}
                   </div>
                 )}
                 {r.state === 'done' && (
@@ -168,17 +155,20 @@ export function TranscriptPanels({
   target,
   emptyText = 'Text will appear here once you start speaking.',
   badge,
+  live = false,
 }: {
   rows: TranscriptRow[]
   source: string
   target: string
   emptyText?: string
   badge?: ReactNode
+  /** True during a meeting: the newest part is emphasised. */
+  live?: boolean
 }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Panel kind="original" language={source} rows={rows} emptyText={emptyText} badge={badge} />
-      <Panel kind="translation" language={target} rows={rows} emptyText={emptyText} badge={badge} />
+      <Panel kind="original" language={source} rows={rows} emptyText={emptyText} badge={badge} live={live} />
+      <Panel kind="translation" language={target} rows={rows} emptyText={emptyText} badge={badge} live={live} />
     </div>
   )
 }

@@ -1,26 +1,29 @@
-import { CheckCircle2, Download, FileText, Info, Mic, Pause, Play, RotateCw, Square } from 'lucide-react'
-import { PrivacyNotice } from '../components/meeting/PrivacyNotice'
-import { ackKey, readAck, writeAck } from '../lib/privacy'
-import { SummaryPanel } from '../components/summary/SummaryPanel'
+import { CheckCircle2, Download, FileText, Info, Mic } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useBlocker } from 'react-router-dom'
 import { useApi } from '../api'
+import { NeuralCore } from '../components/core/NeuralCore'
+import { SystemStatus } from '../components/core/SystemStatus'
+import type { Reachability } from '../lib/providers'
 import { ModeBadge } from '../components/layout/AppShell'
-import { AudioVisualizer } from '../components/meeting/AudioVisualizer'
 import { LanguageControls } from '../components/meeting/LanguageControls'
-import { RecordingStatus } from '../components/meeting/RecordingStatus'
+import { MeetingControls } from '../components/meeting/MeetingControls'
+import { PrivacyNotice } from '../components/meeting/PrivacyNotice'
 import { rowFromLive } from '../components/meeting/rows'
 import { DemoBadge, TranscriptPanels } from '../components/meeting/TranscriptPanels'
+import { SummaryPanel } from '../components/summary/SummaryPanel'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/Dialog'
 import { ErrorState, Spinner } from '../components/ui/StateViews'
 import { useToast } from '../components/ui/toastContext'
 import { useLiveMeeting } from '../hooks/useLiveMeeting'
 import { config } from '../lib/config'
+import { coreView, type SummaryActivity } from '../lib/coreState'
 import { downloadTranscript } from '../lib/exportTranscript'
-import { shortId } from '../lib/format'
+import { formatDuration } from '../lib/format'
 import type { LanguagePair } from '../lib/languages'
-import { isBusy, isCapturing, pendingUploads, phaseLabel } from '../lib/meetingMachine'
+import { isBusy, isCapturing, pendingUploads } from '../lib/meetingMachine'
+import { ackKey, readAck, writeAck } from '../lib/privacy'
 import type { ServerInfo, TranscriptSegment } from '../types/api'
 
 export function LiveMeetingPage() {
@@ -30,7 +33,9 @@ export function LiveMeetingPage() {
   const [confirmEnd, setConfirmEnd] = useState(false)
   const [title, setTitle] = useState('')
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null)
+  const [reachability, setReachability] = useState<Reachability>('checking')
   const [answers, setAnswers] = useState<Record<string, boolean>>({})
+  const [summaryActivity, setSummaryActivity] = useState<SummaryActivity>('idle')
   const meeting = useLiveMeeting({ onNotice: (m, tone) => toast(m, tone) })
   const { state, elapsedMs } = meeting
   const { phase, session } = state
@@ -40,10 +45,20 @@ export function LiveMeetingPage() {
   const pending = pendingUploads(state)
   const canStart = phase === 'idle' || (phase === 'error' && !session)
 
-  // Where audio is processed, for the privacy notice (asked once per visit).
+  // Where audio is processed, for the privacy notice and the status panel.
   useEffect(() => {
     const ctrl = new AbortController()
-    api.getServerInfo(ctrl.signal).then(setServerInfo, () => setServerInfo(null))
+    api.getServerInfo(ctrl.signal).then(
+      (info) => {
+        setServerInfo(info)
+        setReachability('online')
+      },
+      () => {
+        if (ctrl.signal.aborted) return
+        setServerInfo(null)
+        setReachability('offline')
+      },
+    )
     return () => ctrl.abort()
   }, [api])
 
@@ -73,7 +88,7 @@ export function LiveMeetingPage() {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return
       const el = e.target as HTMLElement | null
-      if (el && (el.closest('button, a, input, select, textarea, [role="dialog"]'))) return
+      if (el && el.closest('button, a, input, select, textarea, [role="dialog"]')) return
       if (phase === 'recording') {
         e.preventDefault()
         void meeting.pause()
@@ -88,10 +103,25 @@ export function LiveMeetingPage() {
 
   const rows = useMemo(() => state.segments.map((s) => rowFromLive(s, meeting.retrySegment)), [state.segments, meeting.retrySegment])
   const sessionLangs = session ? { source: session.source_language, target: session.target_language } : pair
-  const completedSegments = useMemo(
-    () => state.segments.filter((s) => s.result).map((s) => s.result as TranscriptSegment),
-    [state.segments],
+  const completedSegments = useMemo(() => state.segments.filter((s) => s.result).map((s) => s.result as TranscriptSegment), [state.segments])
+  const counts = useMemo(
+    () => ({
+      done: state.segments.filter((s) => s.state === 'done').length,
+      pending,
+      failed: state.segments.filter((s) => s.state === 'failed').length,
+    }),
+    [state.segments, pending],
   )
+  // One pulse per part the backend answered with text (a real event).
+  const translatedCount = useMemo(() => rows.filter((r) => r.state === 'done' && r.translation).length, [rows])
+
+  const view = coreView(phase, pending, phase === 'completed' ? summaryActivity : 'idle')
+  const micBlocked = state.error?.recover === 'start' && /microphone/i.test(state.error.message)
+
+  const newMeeting = useCallback(() => {
+    setTitle('')
+    meeting.reset()
+  }, [meeting])
 
   const handleEnd = useCallback(() => {
     setConfirmEnd(false)
@@ -112,48 +142,18 @@ export function LiveMeetingPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Meeting Translator</h1>
-          <p className="mt-1 text-sm text-muted">
-            {session ? (
-              <>
-                Session <span className="font-mono text-ink/80">{shortId(session.session_id)}</span>
-              </>
-            ) : (
-              'Choose the languages, then start recording.'
-            )}
-          </p>
+          <p className="hud-label">AI core · live session</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{session?.title || (session ? 'Meeting in progress' : 'Meeting Translator')}</h1>
         </div>
         <ModeBadge />
       </div>
 
       {/* Live status for screen readers */}
       <p className="sr-only" role="status" aria-live="assertive">
-        {phaseLabel(phase)}
+        {view.label}
       </p>
-
-      {/* Controls row */}
-      <div className="surface-card flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium text-muted">Meeting title (optional)</span>
-            <input
-              type="text"
-              value={session ? (session.title ?? '') : title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={200}
-              disabled={!canStart}
-              placeholder="e.g. Weekly sync"
-              className="h-11 w-full rounded-xl border border-line bg-card px-3 text-ink placeholder:text-muted/60 disabled:opacity-60 sm:w-56"
-            />
-          </label>
-          <LanguageControls pair={sessionLangs} onChange={setPair} disabled={!canStart} />
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <RecordingStatus phase={phase} elapsedMs={elapsedMs} />
-        </div>
-      </div>
 
       {demo && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] px-4 py-3 text-sm text-amber-100">
@@ -164,6 +164,58 @@ export function LiveMeetingPage() {
           </p>
         </div>
       )}
+
+      {/* Core stage: setup · core · status */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_minmax(0,20rem)]">
+        <div className="order-2 space-y-4 xl:order-1">
+          <section aria-label="Session setup" className="surface-card space-y-4 p-4 sm:p-5">
+            <h2 className="hud-label">Session setup</h2>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-[11px] font-medium tracking-wide text-muted uppercase">Meeting title (optional)</span>
+              <input
+                type="text"
+                value={session ? (session.title ?? '') : title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={200}
+                disabled={!canStart}
+                placeholder="e.g. Weekly sync"
+                className="h-11 w-full rounded-xl border border-line bg-surface/70 px-3 text-ink placeholder:text-faint hover:border-line-hi disabled:opacity-60"
+              />
+            </label>
+            <LanguageControls pair={sessionLangs} onChange={setPair} disabled={!canStart} />
+            {!canStart && <p className="text-xs text-muted">Title and languages are fixed for this meeting.</p>}
+          </section>
+          {canStart && <PrivacyNotice info={serverInfo} demo={demo} accepted={accepted} onAcceptedChange={changeAccepted} />}
+        </div>
+
+        <div className="relative order-1 flex flex-col items-center gap-5 xl:order-2">
+          <div aria-hidden className="hud-grid pointer-events-none absolute inset-x-0 top-0 -z-10 mx-auto aspect-square w-full max-w-[34rem]" />
+          <NeuralCore view={view} analyser={meeting.analyser} pulseKey={translatedCount} className="w-[min(86vw,26rem)] sm:w-[min(70vw,28rem)]" />
+          <div className="sticky bottom-3 z-20 w-full xl:static">
+            <MeetingControls
+              phase={phase}
+              elapsedMs={elapsedMs}
+              source={sessionLangs.source}
+              target={sessionLangs.target}
+              canStart={canStart && accepted}
+              startBlockedReason="Read and confirm the privacy notice first"
+              micBlocked={micBlocked}
+              onStart={startMeeting}
+              onPause={() => void meeting.pause()}
+              onResume={meeting.resume}
+              onEnd={() => setConfirmEnd(true)}
+              onRetryFinish={phase === 'error' && session && state.error?.recover === 'finish' ? () => void meeting.retryFinish() : undefined}
+              onNewMeeting={newMeeting}
+            />
+          </div>
+          {capturing && <p className="text-center text-xs text-muted">Press Space to pause or resume.</p>}
+          {canStart && !accepted && <p className="text-center text-xs text-muted">Confirm the privacy notice to enable the microphone.</p>}
+        </div>
+
+        <div className="order-3">
+          <SystemStatus session={session} counts={counts} info={serverInfo} reachability={reachability} demo={demo} />
+        </div>
+      </div>
 
       {state.error && (
         <ErrorState
@@ -180,12 +232,13 @@ export function LiveMeetingPage() {
       )}
 
       {phase === 'completed' && session && (
-        <div role="status" className="flex flex-col gap-4 rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.07] p-5 sm:flex-row sm:items-center">
-          <CheckCircle2 aria-hidden className="size-6 shrink-0 text-success" />
+        <div role="status" className="enter-up flex flex-col gap-4 rounded-2xl border border-teal/30 bg-teal/[0.06] p-5 sm:flex-row sm:items-center">
+          <CheckCircle2 aria-hidden className="size-6 shrink-0 text-teal" />
           <div className="flex-1">
-            <p className="font-semibold text-emerald-100">Meeting finished</p>
-            <p className="text-sm text-emerald-100/75">
-              {demo ? 'The demo session is kept in memory until you reload the page.' : 'The server confirmed the session is finished.'}
+            <p className="font-semibold text-ink">Meeting finished</p>
+            <p className="text-sm text-muted">
+              {demo ? 'The demo session is kept in memory until you reload the page.' : 'The server confirmed the session is finished and saved.'}
+              {formatDuration(elapsedMs) && ` Duration ${formatDuration(elapsedMs)}.`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -201,10 +254,7 @@ export function LiveMeetingPage() {
             </Button>
             <Button
               variant="primary"
-              onClick={() => {
-                setTitle('')
-                meeting.reset()
-              }}
+              onClick={newMeeting}
               icon={<Mic aria-hidden className="size-4" />}
             >
               New meeting
@@ -213,12 +263,11 @@ export function LiveMeetingPage() {
         </div>
       )}
 
-      {canStart && <PrivacyNotice info={serverInfo} demo={demo} accepted={accepted} onAcceptedChange={changeAccepted} />}
-
       <TranscriptPanels
         rows={rows}
         source={sessionLangs.source}
         target={sessionLangs.target}
+        live={capturing}
         badge={demo ? <DemoBadge /> : undefined}
         emptyText={
           capturing
@@ -227,62 +276,28 @@ export function LiveMeetingPage() {
         }
       />
 
-      {phase === 'completed' && session && <SummaryPanel key={session.session_id} sessionId={session.session_id} finished autoGenerate />}
+      {phase === 'completed' && session && (
+        <SummaryPanel
+          key={session.session_id}
+          sessionId={session.session_id}
+          finished
+          autoGenerate
+          meta={{ title: session.title, duration: formatDuration(elapsedMs) }}
+          onActivity={setSummaryActivity}
+        />
+      )}
 
-      <AudioVisualizer
-        analyser={meeting.analyser}
-        active={phase === 'recording'}
-        label={phase === 'recording' ? 'Microphone is on' : phase === 'paused' ? 'Paused, microphone not recording' : 'Microphone is off'}
-      />
-
-      {/* Session controls */}
-      <div className="flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
-        {(phase === 'idle' || (phase === 'error' && !session)) && (
-          <Button variant="primary" size="lg" onClick={startMeeting} disabled={!accepted} icon={<Mic aria-hidden className="size-5" />} title={accepted ? undefined : 'Read and confirm the privacy notice first'}>
-            Start recording
-          </Button>
-        )}
-        {phase === 'requesting-permission' && (
-          <Button variant="primary" size="lg" disabled icon={<Spinner />}>
-            Starting…
-          </Button>
-        )}
-        {phase === 'recording' && (
-          <Button variant="primary" size="lg" onClick={() => void meeting.pause()} icon={<Pause aria-hidden className="size-5" />}>
-            Pause
-          </Button>
-        )}
-        {phase === 'paused' && (
-          <Button variant="primary" size="lg" onClick={meeting.resume} icon={<Play aria-hidden className="size-5" />}>
-            Resume
-          </Button>
-        )}
-        {capturing && (
-          <Button size="lg" onClick={() => setConfirmEnd(true)} icon={<Square aria-hidden className="size-4 fill-current" />}>
-            End meeting
-          </Button>
-        )}
-        {phase === 'error' && session && state.error?.recover === 'finish' && (
-          <Button size="lg" onClick={() => void meeting.retryFinish()} icon={<RotateCw aria-hidden className="size-4" />}>
-            Retry saving
-          </Button>
-        )}
-      </div>
-      {capturing && <p className="text-center text-xs text-muted">Tip: press Space to pause or resume.</p>}
-
-      <p className="text-center text-xs text-muted/80">
-        Audio is sent in {Math.round(config.segmentMs / 1000)}-second parts {demo ? 'to the in-browser demo adapter only' : serverInfo?.cloud ? 'to the backend, which uses Groq’s cloud service for part of the processing (see the privacy notice)' : 'to the backend for speech recognition and translation'}.
-        It is not stored in your browser.
+      <p className="text-center text-xs text-faint">
+        Audio is sent in {Math.round(config.segmentMs / 1000)}-second parts{' '}
+        {demo
+          ? 'to the in-browser demo adapter only'
+          : serverInfo?.cloud
+            ? 'to the backend, which uses Groq’s cloud service for part of the processing (see the privacy notice)'
+            : 'to the backend for speech recognition and translation'}
+        . It is not stored in your browser.
       </p>
 
-      <ConfirmDialog
-        open={confirmEnd}
-        title="End the meeting?"
-        confirmLabel="End meeting"
-        tone="danger"
-        onCancel={() => setConfirmEnd(false)}
-        onConfirm={handleEnd}
-      >
+      <ConfirmDialog open={confirmEnd} title="End the meeting?" confirmLabel="End meeting" tone="danger" onCancel={() => setConfirmEnd(false)} onConfirm={handleEnd}>
         Recording stops, the remaining audio is processed and the session is finalised. You cannot add more audio to this meeting.
       </ConfirmDialog>
 

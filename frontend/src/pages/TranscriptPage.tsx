@@ -35,7 +35,7 @@ export function TranscriptPage() {
 
   const back = (
     <ButtonLink to="/history" variant="ghost" size="sm" icon={<ArrowLeft aria-hidden className="size-4" />} className="-ml-2">
-      Meeting history
+      Meeting archive
     </ButtonLink>
   )
 
@@ -95,9 +95,10 @@ export function TranscriptPage() {
   return (
     <div className="space-y-6">
       {back}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="surface-card flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-bold tracking-tight sm:text-3xl">{sessionTitle(session)}</h1>
+          <p className="hud-label">Meeting record</p>
+          <h1 className="mt-1 truncate text-2xl font-semibold tracking-tight sm:text-3xl">{sessionTitle(session)}</h1>
           <dl className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
             <div className="flex items-center gap-1.5">
               <dt className="sr-only">Languages</dt>
@@ -132,11 +133,11 @@ export function TranscriptPage() {
             </div>
             <div>
               <dt className="sr-only">Status</dt>
-              <dd className="capitalize">{session.status}</dd>
+              <dd>{session.status === 'active' ? 'Not finished' : session.status === 'finished' ? 'Finished' : session.status}</dd>
             </div>
           </dl>
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           {session.status === 'active' && (
             <Button onClick={() => void handleFinish()} disabled={finishing} icon={<Square aria-hidden className="size-4 fill-current" />}>
               {finishing ? 'Finishing…' : 'Finish meeting'}
@@ -163,12 +164,17 @@ export function TranscriptPage() {
       )}
 
       {session.status === 'active' ? (
-        <p className="rounded-xl border border-sky-400/25 bg-sky-400/[0.06] px-4 py-3 text-sm text-sky-100">
+        <p className="rounded-xl border border-cyan/25 bg-cyan/[0.06] px-4 py-3 text-sm text-ink">
           This meeting was not finished (for example, the page was reloaded while recording). Recording cannot continue in a new page; press{' '}
           <strong>Finish meeting</strong> to close it and write its summary.
         </p>
       ) : (
-        <SummaryPanel key={session.session_id} sessionId={session.session_id} finished={session.status === 'finished'} />
+        <SummaryPanel
+          key={session.session_id}
+          sessionId={session.session_id}
+          finished={session.status === 'finished'}
+          meta={{ title: sessionTitle(session), date, duration }}
+        />
       )}
 
       <ConfirmDialog

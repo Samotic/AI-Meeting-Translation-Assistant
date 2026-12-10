@@ -1,9 +1,13 @@
-import { AlertTriangle, ListChecks, RotateCw, Sparkles } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { AlertTriangle, CircleHelp, Download, Gavel, ListChecks, RotateCw, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, isAbortError, useApi } from '../../api'
+import type { SummaryActivity } from '../../lib/coreState'
+import { buildSummaryMarkdown, downloadSummary, type SummaryMeta } from '../../lib/exportSummary'
 import type { MeetingApi, MeetingSummary } from '../../types/api'
 import { Button } from '../ui/Button'
+import { CopyButton } from '../ui/CopyButton'
 import { Spinner } from '../ui/StateViews'
+import { ActionItemList } from './ActionItemList'
 
 type View =
   | { kind: 'loading' }
@@ -29,16 +33,21 @@ function requestError(err: unknown): string {
   return 'The summary could not be loaded.'
 }
 
-function Section({ title, items }: { title: string; items: string[] }) {
+function Block({ title, icon, items }: { title: string; icon: ReactNode; items: string[] }) {
   return (
-    <section>
-      <h3 className="text-sm font-semibold text-ink">{title}</h3>
+    <section className="rounded-xl border border-line/80 bg-surface/50 p-4">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+        {icon} {title}
+      </h3>
       {items.length === 0 ? (
-        <p className="mt-1 text-sm text-muted italic">None stated.</p>
+        <p className="mt-2 text-sm text-muted italic">None stated.</p>
       ) : (
-        <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed text-ink/90">
+        <ul className="mt-2 space-y-1.5 text-sm leading-relaxed text-ink/90">
           {items.map((item, i) => (
-            <li key={i}>{item}</li>
+            <li key={i} className="flex gap-2">
+              <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-teal" />
+              {item}
+            </li>
           ))}
         </ul>
       )}
@@ -66,13 +75,26 @@ async function follow(api: MeetingApi, sessionId: string, signal: AbortSignal, s
 }
 
 /**
- * The end-of-meeting summary, shown below the transcript.
+ * Meeting intelligence: the end-of-meeting summary and its action items.
  * `autoGenerate`: start generating when the meeting has none yet (used right
  * after "End meeting"). A summary that is still being written on the server
  * (for example after a page refresh) is polled until it is done.
+ * `onActivity` reports when a summary is being generated (drives the core).
  * Give it `key={sessionId}` when the meeting can change.
  */
-export function SummaryPanel({ sessionId, finished, autoGenerate = false }: { sessionId: string; finished: boolean; autoGenerate?: boolean }) {
+export function SummaryPanel({
+  sessionId,
+  finished,
+  autoGenerate = false,
+  meta,
+  onActivity,
+}: {
+  sessionId: string
+  finished: boolean
+  autoGenerate?: boolean
+  meta?: SummaryMeta
+  onActivity?: (a: SummaryActivity) => void
+}) {
   const api = useApi()
   const [view, setView] = useState<View>({ kind: 'loading' })
   const abortRef = useRef<AbortController | null>(null)
@@ -116,29 +138,47 @@ export function SummaryPanel({ sessionId, finished, autoGenerate = false }: { se
     return () => abortRef.current?.abort()
   }, [api, sessionId, finished, generate, fail])
 
+  const generating = view.kind === 'generating'
+  useEffect(() => {
+    onActivity?.(generating ? 'generating' : 'idle')
+  }, [generating, onActivity])
+  useEffect(() => () => onActivity?.('idle'), [onActivity])
+
   if (!finished) return null
 
   const summary = view.kind === 'ready' ? view.summary : null
+  const completed = summary?.status === 'completed' ? summary : null
   return (
     <section aria-label="Meeting summary" className="surface-card glow-ring-violet p-5 sm:p-6">
       <header className="flex flex-wrap items-center gap-3">
-        <span className="grid size-8 place-items-center rounded-lg bg-violet-400/20 text-violet-200">
+        <span className="grid size-9 place-items-center rounded-xl border border-teal/30 bg-teal/10 text-teal">
           <Sparkles aria-hidden className="size-4" />
         </span>
-        <h2 className="text-base font-semibold">Meeting summary</h2>
-        {summary?.status === 'completed' && (
+        <div>
+          <p className="hud-label">Meeting intelligence</p>
+          <h2 className="text-base font-semibold">Meeting summary</h2>
+        </div>
+        {completed && (
           <span
             className={
-              summary.ai_generated
-                ? 'rounded-md bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-violet-200 uppercase'
+              completed.ai_generated
+                ? 'rounded-md border border-teal/30 bg-teal/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-teal uppercase'
                 : 'rounded-md bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200 uppercase'
             }
           >
-            {summary.ai_generated ? 'AI-generated' : 'Demo · not AI'}
+            {completed.ai_generated ? 'AI-generated' : 'Demo · not AI'}
           </span>
         )}
-        <div className="ml-auto">
-          {(view.kind === 'none' || summary?.status === 'completed') && (
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          {completed && (
+            <>
+              <CopyButton text={buildSummaryMarkdown(completed, meta)} label="Summary" showText />
+              <Button size="sm" variant="ghost" onClick={() => downloadSummary(completed, meta)} icon={<Download aria-hidden className="size-4" />}>
+                Export .md
+              </Button>
+            </>
+          )}
+          {(view.kind === 'none' || completed) && (
             <Button size="sm" variant={view.kind === 'none' ? 'primary' : 'ghost'} onClick={generate} icon={view.kind === 'none' ? <Sparkles aria-hidden className="size-4" /> : <RotateCw aria-hidden className="size-4" />}>
               {view.kind === 'none' ? 'Generate summary' : 'Regenerate'}
             </Button>
@@ -146,17 +186,24 @@ export function SummaryPanel({ sessionId, finished, autoGenerate = false }: { se
         </div>
       </header>
 
-      <div className="mt-4" aria-live="polite">
+      <div className="mt-5" aria-live="polite">
         {view.kind === 'loading' && <Spinner label="Loading summary…" />}
         {view.kind === 'none' && <p className="text-sm text-muted">No summary yet. It is written from this meeting's transcript.</p>}
-        {view.kind === 'generating' && (
-          <p className="flex items-center gap-2 text-sm text-muted" role="status">
-            <Spinner /> Writing the summary from the transcript… This can take a minute or more for long meetings.
-          </p>
+        {generating && (
+          <div role="status" className="space-y-3">
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <Spinner /> Writing the summary from the transcript… This can take a minute or more for long meetings.
+            </p>
+            <div aria-hidden className="space-y-2">
+              <div className="h-3 w-11/12 animate-pulse rounded bg-card-hi" />
+              <div className="h-3 w-9/12 animate-pulse rounded bg-card-hi" />
+              <div className="h-3 w-10/12 animate-pulse rounded bg-card-hi" />
+            </div>
+          </div>
         )}
         {view.kind === 'error' && (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-rose-200">
-            <AlertTriangle aria-hidden className="size-4 text-rose-400" />
+            <AlertTriangle aria-hidden className="size-4 text-danger" />
             <span>{view.message}</span>
             <Button size="sm" onClick={generate} icon={<RotateCw aria-hidden className="size-4" />}>
               Try again
@@ -165,7 +212,7 @@ export function SummaryPanel({ sessionId, finished, autoGenerate = false }: { se
         )}
         {summary?.status === 'failed' && (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-rose-200">
-            <AlertTriangle aria-hidden className="size-4 text-rose-400" />
+            <AlertTriangle aria-hidden className="size-4 text-danger" />
             <span>
               {summary.message ?? 'The summary could not be generated.'}{' '}
               {summary.error_code && <span className="font-mono text-xs text-rose-200/70">({summary.error_code})</span>}
@@ -177,21 +224,22 @@ export function SummaryPanel({ sessionId, finished, autoGenerate = false }: { se
             )}
           </div>
         )}
-        {summary?.status === 'completed' && (
-          <div className="space-y-5">
-            {summary.overview && <p className="text-[15px] leading-relaxed text-ink">{summary.overview}</p>}
-            {summary.key_points.length > 0 && (
+        {completed && (
+          <div className="enter-up space-y-5">
+            {completed.overview && <p className="max-w-3xl text-[15px] leading-relaxed text-ink">{completed.overview}</p>}
+            {completed.key_points.length > 0 && (
               <section>
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  <ListChecks aria-hidden className="size-4 text-sky-300" /> Key points
-                </h3>
+                <h3 className="hud-label">Key topics</h3>
                 <div className="mt-2 space-y-3">
-                  {summary.key_points.map((k, i) => (
+                  {completed.key_points.map((k, i) => (
                     <div key={i}>
                       {k.title && k.title !== 'Topics' && <p className="text-sm font-medium text-ink/90">{k.title}</p>}
-                      <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed text-ink/90">
+                      <ul className="mt-1 space-y-1 text-sm leading-relaxed text-ink/90">
                         {k.points.map((p, j) => (
-                          <li key={j}>{p}</li>
+                          <li key={j} className="flex gap-2">
+                            <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-cyan" />
+                            {p}
+                          </li>
                         ))}
                       </ul>
                     </div>
@@ -199,14 +247,15 @@ export function SummaryPanel({ sessionId, finished, autoGenerate = false }: { se
                 </div>
               </section>
             )}
-            <div className="grid gap-5 md:grid-cols-3">
-              <Section title="Decisions" items={summary.decisions} />
-              <Section title="Action items" items={summary.action_items} />
-              <Section title="Open questions" items={summary.open_questions} />
+            <div className="grid gap-4 lg:grid-cols-3">
+              <Block title="Decisions" icon={<Gavel aria-hidden className="size-4 text-teal" />} items={completed.decisions} />
+              <ActionItemList items={completed.action_items} />
+              <Block title="Open questions" icon={<CircleHelp aria-hidden className="size-4 text-teal" />} items={completed.open_questions} />
             </div>
-            <p className="border-t border-line/70 pt-3 text-xs text-muted">
-              {summary.ai_generated
-                ? `Written by ${providerLabel(summary)} from the transcript only. It can miss or misread things; check important points against the transcript.`
+            <p className="flex items-start gap-2 border-t border-line/70 pt-3 text-xs text-muted">
+              <ListChecks aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              {completed.ai_generated
+                ? `Written by ${providerLabel(completed)} from the transcript only. It can miss or misread things; check important points against the transcript.`
                 : 'Demo mode: this text was assembled from the sample sentences. No AI model was used.'}
             </p>
           </div>
