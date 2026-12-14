@@ -110,6 +110,8 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(
             "provider",
             "model",
             "error_code",
+            "insights_json",
+            "insights_error",
             "created_at",
             "updated_at",
         }

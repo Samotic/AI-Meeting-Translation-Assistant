@@ -5,7 +5,7 @@ from app.models.schemas import CreatedSession, MeetingSession
 from app.security.tokens import generate_session_token, hash_session_token, verify_session_token
 from app.services.storage import missing
 
-LANGUAGES = {"en", "tr"}
+LANGUAGES = ("en", "tr")  # default; the live app adds "fa" when it can translate Persian
 
 
 def forbidden():
@@ -13,14 +13,18 @@ def forbidden():
 
 
 class SessionService:
-    def __init__(self, storage, require_token: bool = False):
+    def __init__(self, storage, require_token: bool = False, languages=LANGUAGES):
         self.storage, self.require_token = storage, require_token
+        self.languages = tuple(languages)
 
     def create(self, request) -> CreatedSession:
-        if request.source_language not in LANGUAGES or request.target_language not in LANGUAGES:
-            raise ApiError("UNSUPPORTED_LANGUAGE", "Supported languages are en and tr.", 422)
-        if request.source_language == request.target_language:
+        src, tgt = request.source_language, request.target_language
+        if src not in self.languages or tgt not in self.languages:
+            raise ApiError("UNSUPPORTED_LANGUAGE", f"Supported languages are {', '.join(self.languages)}.", 422)
+        if src == tgt:
             raise ApiError("INVALID_LANGUAGE_PAIR", "Source and target languages must differ.", 422)
+        if "en" not in (src, tgt):  # summaries, questions and reports read the English side
+            raise ApiError("INVALID_LANGUAGE_PAIR", "One of the two languages must be English.", 422)
         now = datetime.now(timezone.utc)
         title = " ".join((request.title or "").split()) or None
         session = MeetingSession(session_id=str(uuid4()), created_at=now, started_at=now, source_language=request.source_language, target_language=request.target_language, status="active", title=title)

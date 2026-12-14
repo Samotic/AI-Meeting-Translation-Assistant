@@ -14,3 +14,8 @@ detect-secrets>=1.5,<2.0
 
 # PostgreSQL driver (uncomment when using PostgreSQL)
 # psycopg[binary]>=3.2,<4.0
+
+# PDF meeting report (app/services/intelligence/report.py): fpdf2 with
+# HarfBuzz text shaping for Persian (right to left) and Turkish.
+fpdf2>=2.8,<3
+uharfbuzz>=0.39

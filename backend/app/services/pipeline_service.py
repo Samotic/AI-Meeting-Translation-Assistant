@@ -39,8 +39,8 @@ class Pipeline:
                 raise ApiError("SERVICE_UNAVAILABLE", "Speech recognition or translation is not configured.", 503)
             try:
                 call = functools.partial(self.asr.transcribe, data, session.source_language, start, duration)
-                previous = self._previous_text(session_id, sequence) if getattr(self.asr, "accepts_prompt", False) else None
-                if previous:
+                previous = self._previous_text(session_id, sequence)
+                if previous and getattr(self.asr, "accepts_prompt", False):
                     call = functools.partial(call, prompt=previous)
                 result = await asyncio.wait_for(asyncio.to_thread(call), self.settings.timeout)
             except TimeoutError: raise ApiError("ASR_TIMEOUT", "Speech recognition timed out.", 504)
@@ -53,7 +53,10 @@ class Pipeline:
             asr_provider = getattr(result, "provider", None) or getattr(self.asr, "name", None)
             translation, mt_provider = None, getattr(self.translator, "name", None)
             try:
-                output = await asyncio.wait_for(asyncio.to_thread(self.translator.translate, result.text, session.source_language, session.target_language), self.settings.timeout)
+                translate = functools.partial(self.translator.translate, result.text, session.source_language, session.target_language)
+                if getattr(self.translator, "accepts_context", False) and previous:
+                    translate = functools.partial(translate, context=previous)
+                output = await asyncio.wait_for(asyncio.to_thread(translate), self.settings.timeout)
                 translation = output if isinstance(output, str) else getattr(output, "text", None)
                 mt_provider = getattr(output, "provider", None) or mt_provider
             except TimeoutError:

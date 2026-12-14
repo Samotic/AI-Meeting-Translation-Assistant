@@ -202,8 +202,8 @@ def summary_input(segments, source_language: str, target_language: str) -> list[
 
 
 class SummaryService:
-    def __init__(self, storage, summarizer, timeout: float):
-        self.storage, self.summarizer, self.timeout = storage, summarizer, timeout
+    def __init__(self, storage, summarizer, timeout: float, chat=None):
+        self.storage, self.summarizer, self.timeout, self.chat = storage, summarizer, timeout, chat
 
     def get(self, session_id: str) -> MeetingSummary | None:
         summary = self.storage.get_summary(session_id)
@@ -259,9 +259,28 @@ class SummaryService:
             if not fields["overview"]:
                 return self._failed(sid, "SUMMARY_UNGROUNDED", provider=result.provider)
         markdown = result.markdown if result.provider == "mock" else render_markdown(fields)
+        insights, insights_error = None, None
+        if result.provider != "mock":
+            insights, insights_error = await self._insights(session)
         return self.storage.save_summary(MeetingSummary(
             session_id=sid, status="completed", markdown=markdown, provider=result.provider,
-            model=result.model, ai_generated=result.provider != "mock", **fields))
+            model=result.model, ai_generated=result.provider != "mock", insights=insights,
+            insights_error=insights_error, **fields))
+
+    async def _insights(self, session):
+        """Decisions, action items, dates... with sources (intelligence/extraction.py).
+        A failure here keeps the summary and records why insights are missing."""
+        from app.services.intelligence import extraction
+        from app.services.intelligence.evidence import lines_of
+
+        lines = lines_of(self.storage.transcript(session.session_id), session.source_language)
+        try:
+            insights, error = await asyncio.wait_for(asyncio.to_thread(extraction.run, self.chat, lines), self.timeout)
+        except TimeoutError:
+            return None, "AI_TIMEOUT"
+        if insights is not None and insights.removed:
+            log.warning("Insights: removed %d items not supported by the transcript", insights.removed)
+        return insights, error
 
     def _failed(self, session_id: str, code: str, provider: str | None = None) -> MeetingSummary:
         return self.storage.save_summary(MeetingSummary(

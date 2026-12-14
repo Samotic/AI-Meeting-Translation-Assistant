@@ -34,6 +34,7 @@ class TranslationOutput:
     provider: str | None = None
 
 class Translator(Protocol):
+    # Optional: a translator with `accepts_context = True` also receives context=<previous part's text>.
     def translate(self, text: str, source_language: str, target_language: str) -> "str | TranslationOutput": ...
 
 class Storage(Protocol):

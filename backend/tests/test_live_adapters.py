@@ -73,7 +73,8 @@ def test_speech_and_translation_reach_the_segment():
         assert (seg["start_ms"], seg["end_ms"], seg["status"]) == (40_000, 60_000, "completed")
         assert (seg["asr_provider"], seg["mt_provider"]) == ("fake:fake-1", "mock:mock")
         assert c.get("/health").json() == {"status": "ok", "mode": "real", "session_token_required": False,
-                                           "asr": "fake:fake-1", "translation": "mock"}
+                                           "asr": "fake:fake-1", "translation": "mock",
+                                           "languages": ["en", "tr"], "questions": None}
 
 
 def test_silence_is_a_quiet_empty_segment():

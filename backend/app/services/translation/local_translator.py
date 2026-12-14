@@ -53,6 +53,10 @@ class LocalTranslator(Translator):
         with self._lock:
             if (src, tgt) in self._loaded:
                 return self._loaded[(src, tgt)]
+            if (src, tgt) not in LOCAL_MODELS:  # e.g. Persian: no offline model
+                raise TranslationError(MTErrorCode.UNSUPPORTED_LANGUAGE_PAIR,
+                                       f"No offline model for {src} -> {tgt}; it needs the Groq translator.",
+                                       provider=self.name)
             path = self.model_dir / LOCAL_MODELS[(src, tgt)]
             if not (path / "model.bin").is_file():
                 raise TranslationError(MTErrorCode.MT_UNAVAILABLE,
