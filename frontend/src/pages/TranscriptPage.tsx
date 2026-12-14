@@ -1,5 +1,6 @@
 import { ArrowLeft, Calendar, Clock, Download, Hash, Square, Trash2 } from 'lucide-react'
 import { SummaryPanel } from '../components/summary/SummaryPanel'
+import { AskPanel } from '../components/intelligence/AskPanel'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, useApi } from '../api'
@@ -11,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/ui/StateView
 import { LanguagePairBadge } from '../components/ui/LanguagePair'
 import { useToast } from '../components/ui/toastContext'
 import { useAsync } from '../hooks/useAsync'
+import { useServerCloud } from '../hooks/useServerCloud'
 import { downloadTranscript } from '../lib/exportTranscript'
 import { durationBetween, formatDateTime, formatDuration, sessionTitle } from '../lib/format'
 import { orderSegments } from '../lib/segments'
@@ -24,6 +26,7 @@ export function TranscriptPage() {
   const [deleting, setDeleting] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const demo = api.mode === 'mock'
+  const cloud = useServerCloud()
 
   const result = useAsync(
     async (signal) => {
@@ -174,7 +177,12 @@ export function TranscriptPage() {
           sessionId={session.session_id}
           finished={session.status === 'finished'}
           meta={{ title: sessionTitle(session), date, duration }}
+          languages={[session.source_language, session.target_language]}
         />
+      )}
+
+      {segments.some((s) => s.original_text.trim()) && (
+        <AskPanel sessionId={session.session_id} source={session.source_language} target={session.target_language} cloud={cloud} />
       )}
 
       <ConfirmDialog

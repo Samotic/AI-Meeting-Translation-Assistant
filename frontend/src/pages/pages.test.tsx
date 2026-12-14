@@ -144,7 +144,8 @@ describe('Meeting summary', () => {
     await userEvent.click(await within(panel).findByRole('button', { name: 'Generate summary' }))
     expect(await within(panel).findByText(/DEMO SUMMARY \(no AI was used\)/)).toBeInTheDocument()
     expect(within(panel).getByText('Demo · not AI')).toBeInTheDocument()
-    expect(within(panel).getAllByText('None stated.')).toHaveLength(3)
+    // Decisions, action items, deadlines and unresolved questions: each empty one says so.
+    expect(within(panel).getAllByText('None stated.')).toHaveLength(4)
   })
 
   it('shows a failed summary with its reason and retries it', async () => {
@@ -155,7 +156,7 @@ describe('Meeting summary', () => {
     let attempts = 0
     const api: MeetingApi = {
       ...base,
-      getSummary: async () => ({ session_id: s.session_id, status: 'failed', overview: null, key_points: [], decisions: [], action_items: [], open_questions: [], provider: 'groq', model: null, ai_generated: true, error_code: 'SUMMARY_RATE_LIMITED', message: 'The summary service is busy. Try again in a minute.', updated_at: null }),
+      getSummary: async () => ({ session_id: s.session_id, status: 'failed', overview: null, key_points: [], decisions: [], action_items: [], open_questions: [], provider: 'groq', model: null, ai_generated: true, error_code: 'SUMMARY_RATE_LIMITED', message: 'The summary service is busy. Try again in a minute.', updated_at: null, insights: null, insights_error: null, language: 'en', translated_by: null }),
       generateSummary: (id, signal) => {
         attempts += 1
         return base.generateSummary(id, signal)
@@ -198,14 +199,14 @@ describe('Failed translation', () => {
 
 describe('Privacy notice', () => {
   it('says when a cloud provider processes the audio', async () => {
-    const api: MeetingApi = { ...createMockApi(), mode: 'real', getServerInfo: async () => ({ mode: 'real', asr: 'groq', translation: 'groq', summary: 'groq', cloud: true, providers: null }) }
+    const api: MeetingApi = { ...createMockApi(), mode: 'real', getServerInfo: async () => ({ mode: 'real', asr: 'groq', translation: 'groq', summary: 'groq', cloud: true, providers: null, languages: ['en', 'tr'], questions: null }) }
     renderAt('/meeting', api)
     const notice = await screen.findByRole('region', { name: 'Privacy notice' })
     expect(await within(notice).findByText(/uses Groq, a cloud service/)).toBeInTheDocument()
   })
 
   it('says when everything runs on the backend computer', async () => {
-    const api: MeetingApi = { ...createMockApi(), mode: 'real', getServerInfo: async () => ({ mode: 'real', asr: 'local', translation: 'local', summary: 'local', cloud: false, providers: null }) }
+    const api: MeetingApi = { ...createMockApi(), mode: 'real', getServerInfo: async () => ({ mode: 'real', asr: 'local', translation: 'local', summary: 'local', cloud: false, providers: null, languages: ['en', 'tr'], questions: null }) }
     renderAt('/meeting', api)
     expect(await screen.findByText(/run on the computer that runs the backend/)).toBeInTheDocument()
   })

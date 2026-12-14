@@ -1,9 +1,13 @@
-import { AlertTriangle, CircleHelp, Download, Gavel, ListChecks, RotateCw, Sparkles } from 'lucide-react'
+import { AlertTriangle, CircleHelp, Download, Gavel, Languages, ListChecks, RotateCw, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, isAbortError, useApi } from '../../api'
 import type { SummaryActivity } from '../../lib/coreState'
+import { cx } from '../../lib/cx'
 import { buildSummaryMarkdown, downloadSummary, type SummaryMeta } from '../../lib/exportSummary'
-import type { MeetingApi, MeetingSummary } from '../../types/api'
+import { nativeName, textDir } from '../../lib/languages'
+import type { LanguageCode, MeetingApi, MeetingSummary } from '../../types/api'
+import { InsightsView } from '../intelligence/InsightsView'
+import { ReportButton } from '../intelligence/ReportButton'
 import { Button } from '../ui/Button'
 import { CopyButton } from '../ui/CopyButton'
 import { Spinner } from '../ui/StateViews'
@@ -17,6 +21,21 @@ type View =
   | { kind: 'error'; message: string }
 
 const POLL_MS = 3000
+
+type Localized =
+  | { kind: 'idle' }
+  | { kind: 'loading'; language: LanguageCode }
+  | { kind: 'ready'; summary: MeetingSummary }
+  | { kind: 'error'; language: LanguageCode; message: string }
+
+const INSIGHT_ERRORS: Record<string, string> = {
+  AI_RATE_LIMITED: 'the AI service was busy',
+  AI_TIMEOUT: 'the AI service took too long',
+  AI_UNAVAILABLE: 'the AI service was unavailable',
+  AI_AUTH_FAILED: 'the AI service is not configured',
+  AI_NOT_CONFIGURED: 'no AI model is configured for it',
+  INSIGHTS_INVALID: 'the model did not answer in the expected format',
+}
 
 /** "local · Qwen2.5-1.5B-Instruct (int8)" → shown next to the summary. */
 function providerLabel(s: MeetingSummary): string {
@@ -88,15 +107,22 @@ export function SummaryPanel({
   autoGenerate = false,
   meta,
   onActivity,
+  languages,
 }: {
   sessionId: string
   finished: boolean
   autoGenerate?: boolean
   meta?: SummaryMeta
   onActivity?: (a: SummaryActivity) => void
+  /** The meeting's two languages: the summary can be shown in either. */
+  languages?: [LanguageCode, LanguageCode]
 }) {
   const api = useApi()
+  const demo = api.mode === 'mock'
   const [view, setView] = useState<View>({ kind: 'loading' })
+  const [language, setLanguage] = useState<LanguageCode>('en')
+  const [localized, setLocalized] = useState<Localized>({ kind: 'idle' })
+  const localRef = useRef<AbortController | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const autoRef = useRef(autoGenerate)
 
@@ -106,6 +132,9 @@ export function SummaryPanel({
 
   const generate = useCallback(() => {
     abortRef.current?.abort()
+    localRef.current?.abort()
+    setLanguage('en')
+    setLocalized({ kind: 'idle' })
     const ctrl = new AbortController()
     abortRef.current = ctrl
     setView({ kind: 'generating' })
@@ -144,10 +173,36 @@ export function SummaryPanel({
   }, [generating, onActivity])
   useEffect(() => () => onActivity?.('idle'), [onActivity])
 
+  useEffect(() => () => localRef.current?.abort(), [])
+
+  /** Show the summary in one of the meeting's languages (translated by the server, on request). */
+  const chooseLanguage = useCallback(
+    (code: LanguageCode) => {
+      localRef.current?.abort()
+      setLanguage(code)
+      if (code === 'en') return setLocalized({ kind: 'idle' })
+      const ctrl = new AbortController()
+      localRef.current = ctrl
+      setLocalized({ kind: 'loading', language: code })
+      api
+        .getSummary(sessionId, ctrl.signal, code)
+        .then((s) => {
+          if (!ctrl.signal.aborted) setLocalized(s ? { kind: 'ready', summary: s } : { kind: 'error', language: code, message: 'No summary to translate.' })
+        })
+        .catch((err: unknown) => {
+          if (!isAbortError(err) && !ctrl.signal.aborted) setLocalized({ kind: 'error', language: code, message: requestError(err) })
+        })
+    },
+    [api, sessionId],
+  )
+
   if (!finished) return null
 
   const summary = view.kind === 'ready' ? view.summary : null
-  const completed = summary?.status === 'completed' ? summary : null
+  const english = summary?.status === 'completed' ? summary : null
+  const completed = english && language !== 'en' && localized.kind === 'ready' ? localized.summary : english
+  const dir = textDir(completed?.language)
+  const otherLanguage = languages?.find((l) => l !== 'en')
   return (
     <section aria-label="Meeting summary" className="surface-card glow-ring-violet p-5 sm:p-6">
       <header className="flex flex-wrap items-center gap-3">
@@ -176,6 +231,7 @@ export function SummaryPanel({
               <Button size="sm" variant="ghost" onClick={() => downloadSummary(completed, meta)} icon={<Download aria-hidden className="size-4" />}>
                 Export .md
               </Button>
+              <ReportButton sessionId={sessionId} language={completed.language} demo={demo} />
             </>
           )}
           {(view.kind === 'none' || completed) && (
@@ -224,12 +280,51 @@ export function SummaryPanel({
             )}
           </div>
         )}
+        {english && otherLanguage && !demo && (
+          <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Summary language">
+            <Languages aria-hidden className="size-4 text-muted" />
+            {(['en', otherLanguage] as LanguageCode[]).map((code) => (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={language === code}
+                onClick={() => chooseLanguage(code)}
+                className={cx(
+                  'rounded-lg border px-2.5 py-1 text-xs font-medium',
+                  language === code ? 'border-cyan/50 bg-cyan/10 text-cyan' : 'border-line text-muted hover:text-ink',
+                )}
+              >
+                {nativeName(code)}
+              </button>
+            ))}
+            {localized.kind === 'loading' && (
+              <span role="status" className="flex items-center gap-1.5 text-xs text-muted">
+                <Spinner /> Translating the summary…
+              </span>
+            )}
+            {localized.kind === 'error' && language !== 'en' && (
+              <span role="alert" className="text-xs text-rose-200">
+                {localized.message} Showing English.
+              </span>
+            )}
+            {completed && completed.language !== 'en' && (
+              <span className="text-xs text-faint">
+                Machine-translated from English{completed.translated_by ? ` (${completed.translated_by})` : ''}. Names and sources are unchanged.
+              </span>
+            )}
+          </div>
+        )}
         {completed && (
-          <div className="enter-up space-y-5">
-            {completed.overview && <p className="max-w-3xl text-[15px] leading-relaxed text-ink">{completed.overview}</p>}
+          <div className="enter-up space-y-5" dir={dir} lang={completed.language}>
+            {completed.overview && (
+              <section>
+                <h3 className="hud-label">Short summary</h3>
+                <p className="mt-1.5 max-w-3xl text-[15px] leading-relaxed text-ink">{completed.overview}</p>
+              </section>
+            )}
             {completed.key_points.length > 0 && (
               <section>
-                <h3 className="hud-label">Key topics</h3>
+                <h3 className="hud-label">Detailed discussion points</h3>
                 <div className="mt-2 space-y-3">
                   {completed.key_points.map((k, i) => (
                     <div key={i}>
@@ -247,12 +342,24 @@ export function SummaryPanel({
                 </div>
               </section>
             )}
-            <div className="grid gap-4 lg:grid-cols-3">
-              <Block title="Decisions" icon={<Gavel aria-hidden className="size-4 text-teal" />} items={completed.decisions} />
-              <ActionItemList items={completed.action_items} />
-              <Block title="Open questions" icon={<CircleHelp aria-hidden className="size-4 text-teal" />} items={completed.open_questions} />
-            </div>
-            <p className="flex items-start gap-2 border-t border-line/70 pt-3 text-xs text-muted">
+            {completed.insights ? (
+              <InsightsView insights={completed.insights} dir={dir} />
+            ) : (
+              <>
+                <div className="grid gap-4 lg:grid-cols-3">
+                  <Block title="Decisions" icon={<Gavel aria-hidden className="size-4 text-teal" />} items={completed.decisions} />
+                  <ActionItemList items={completed.action_items} />
+                  <Block title="Open questions" icon={<CircleHelp aria-hidden className="size-4 text-teal" />} items={completed.open_questions} />
+                </div>
+                {completed.insights_error && (
+                  <p className="text-xs text-muted" dir="ltr">
+                    Linked details (owners, deadlines and transcript sources) are not available because{' '}
+                    {INSIGHT_ERRORS[completed.insights_error] ?? 'their extraction failed'}. Press Regenerate to try again.
+                  </p>
+                )}
+              </>
+            )}
+            <p className="flex items-start gap-2 border-t border-line/70 pt-3 text-xs text-muted" dir="ltr">
               <ListChecks aria-hidden className="mt-0.5 size-3.5 shrink-0" />
               {completed.ai_generated
                 ? `Written by ${providerLabel(completed)} from the transcript only. It can miss or misread things; check important points against the transcript.`

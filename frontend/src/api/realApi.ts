@@ -1,7 +1,7 @@
 import type { MeetingApi } from '../types/api'
 import { sessionTokens } from '../lib/sessionTokens'
-import { ApiError, request } from './http'
-import { toSegment, toSegmentList, toServerInfo, toSession, toSessionList, toSummary } from './normalize'
+import { ApiError, request, requestBlob } from './http'
+import { toAskAnswer, toSegment, toSegmentList, toServerInfo, toSession, toSessionList, toSummary } from './normalize'
 
 /** File extension for an audio MIME type, so the backend can recognise the format. */
 export function extensionFor(mimeType: string): string {
@@ -99,9 +99,14 @@ export function createRealApi(baseUrl: string): MeetingApi {
       return sessions
     },
 
-    async getSummary(sessionId, signal) {
+    async getSummary(sessionId, signal, language) {
+      const query = language && language !== 'en' ? `?language=${enc(language)}` : ''
       try {
-        return toSummary(await request(baseUrl, `/api/sessions/${enc(sessionId)}/summary`, { signal, headers: auth(sessionId) }), sessionId)
+        return toSummary(await request(baseUrl, `/api/sessions/${enc(sessionId)}/summary${query}`, {
+          signal,
+          headers: auth(sessionId),
+          timeoutMs: query ? 200_000 : undefined, // a translation is written on request (server limit 180 s)
+        }), sessionId)
       } catch (err) {
         if (err instanceof ApiError && err.code === 'SUMMARY_NOT_FOUND') return null
         throw err
@@ -120,6 +125,26 @@ export function createRealApi(baseUrl: string): MeetingApi {
 
     async getServerInfo(signal) {
       return toServerInfo(await request(baseUrl, '/health', { signal, timeoutMs: 10_000 }))
+    },
+
+    async ask(sessionId, question, history, signal) {
+      const raw = await request(baseUrl, `/api/sessions/${enc(sessionId)}/ask`, {
+        method: 'POST',
+        json: { question, history: history.slice(-4) },
+        signal,
+        headers: auth(sessionId),
+        timeoutMs: 200_000, // server limit 180 s, including waits for the provider's per-minute limit
+      })
+      return toAskAnswer(raw, question)
+    },
+
+    async downloadReport(sessionId, opts, signal) {
+      const query = `?language=${enc(opts.language)}&transcript=${opts.includeTranscript ? 'true' : 'false'}`
+      return requestBlob(baseUrl, `/api/sessions/${enc(sessionId)}/report.pdf${query}`, {
+        signal,
+        headers: { ...auth(sessionId), Accept: 'application/pdf' },
+        timeoutMs: 180_000,
+      })
     },
   }
 }

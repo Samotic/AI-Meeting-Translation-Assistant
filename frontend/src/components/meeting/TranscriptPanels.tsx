@@ -2,7 +2,8 @@ import { AlertCircle, AudioLines, Languages, Loader2, RotateCw, VolumeX } from '
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cx } from '../../lib/cx'
 import { formatTimeRange } from '../../lib/format'
-import { languageName } from '../../lib/languages'
+import { segmentAnchor } from '../../lib/evidence'
+import { languageName, textDir } from '../../lib/languages'
 import { CopyButton } from '../ui/CopyButton'
 
 export interface TranscriptRow {
@@ -94,6 +95,8 @@ function Panel({
             return (
               <article
                 key={r.sequence}
+                id={isOriginal ? segmentAnchor(r.sequence) : undefined}
+                tabIndex={isOriginal ? -1 : undefined}
                 className={cx(
                   'enter-up rounded-xl border px-3 py-2.5 transition-colors',
                   active ? (isOriginal ? 'border-cyan/35 bg-cyan/[0.06]' : 'border-teal/35 bg-teal/[0.06]') : 'border-transparent',
@@ -124,7 +127,7 @@ function Panel({
                   </div>
                 )}
                 {r.state === 'translation-failed' && isOriginal && (
-                  <p lang={language} className="text-[15px] leading-relaxed text-ink sm:text-base">
+                  <p lang={language} dir={textDir(language)} className="text-[15px] leading-relaxed text-ink sm:text-base">
                     {r.original}
                   </p>
                 )}
@@ -136,7 +139,7 @@ function Panel({
                   </div>
                 )}
                 {r.state === 'done' && (
-                  <p lang={language} className="text-[15px] leading-relaxed text-ink sm:text-base">
+                  <p lang={language} dir={textDir(language)} className="text-[15px] leading-relaxed text-ink sm:text-base">
                     {(isOriginal ? r.original : r.translation) || <span className="text-muted italic">(empty)</span>}
                   </p>
                 )}

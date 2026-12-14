@@ -1,4 +1,4 @@
-import type { LanguageCode, MeetingApi, MeetingSession, MeetingSummary, TranscriptSegment } from '../types/api'
+import type { AskAnswer, LanguageCode, MeetingApi, MeetingInsights, MeetingSession, MeetingSummary, TranscriptSegment } from '../types/api'
 import { ApiError } from './http'
 
 /**
@@ -11,13 +11,36 @@ import { ApiError } from './http'
  */
 
 const SAMPLE_PAIRS: ReadonlyArray<Record<LanguageCode, string>> = [
-  { en: "Welcome to today's meeting. Let's discuss our project progress.", tr: 'Bugünkü toplantıya hoş geldiniz. Projemizin ilerlemesini konuşalım.' },
-  { en: 'The speech recognition service is ready for integration.', tr: 'Konuşma tanıma servisi entegrasyona hazır.' },
-  { en: 'Next week we will connect the frontend to the backend.', tr: 'Gelecek hafta ön yüzü arka uca bağlayacağız.' },
-  { en: 'Please review the pull request before Friday.', tr: 'Lütfen çekme isteğini cuma gününden önce inceleyin.' },
-  { en: 'Translation quality looks good for short sentences.', tr: 'Kısa cümlelerde çeviri kalitesi iyi görünüyor.' },
-  { en: 'Thank you everyone, see you at the next meeting.', tr: 'Herkese teşekkürler, bir sonraki toplantıda görüşürüz.' },
+  { en: "Welcome to today's meeting. Let's discuss our project progress.", tr: 'Bugünkü toplantıya hoş geldiniz. Projemizin ilerlemesini konuşalım.', fa: 'به جلسه امروز خوش آمدید. بیایید درباره پیشرفت پروژه صحبت کنیم.' },
+  { en: 'The speech recognition service is ready for integration.', tr: 'Konuşma tanıma servisi entegrasyona hazır.', fa: 'سرویس تشخیص گفتار برای یکپارچه‌سازی آماده است.' },
+  { en: 'Next week we will connect the frontend to the backend.', tr: 'Gelecek hafta ön yüzü arka uca bağlayacağız.', fa: 'هفته آینده فرانت‌اند را به بک‌اند متصل می‌کنیم.' },
+  { en: 'Please review the pull request before Friday.', tr: 'Lütfen çekme isteğini cuma gününden önce inceleyin.', fa: 'لطفاً درخواست ادغام را قبل از جمعه بررسی کنید.' },
+  { en: 'Translation quality looks good for short sentences.', tr: 'Kısa cümlelerde çeviri kalitesi iyi görünüyor.', fa: 'کیفیت ترجمه برای جمله‌های کوتاه خوب به نظر می‌رسد.' },
+  { en: 'Thank you everyone, see you at the next meeting.', tr: 'Herkese teşekkürler, bir sonraki toplantıda görüşürüz.', fa: 'از همه متشکرم، در جلسه بعدی می‌بینمتان.' },
 ]
+
+const words = (text: string) => new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4))
+
+/** Demo "insights": found by fixed rules in the sample sentences, not by AI. */
+function demoInsights(spoken: TranscriptSegment[]): MeetingInsights {
+  const ref = (s: TranscriptSegment) => [{ segment_id: s.segment_id, sequence_number: s.sequence_number, start_ms: s.start_ms ?? 0 }]
+  const review = spoken.find((s) => /pull request/i.test(s.original_text + s.translated_text) || /Friday|cuma|جمعه/i.test(s.original_text))
+  const connect = spoken.find((s) => /frontend|ön yüz|فرانت/i.test(s.original_text))
+  return {
+    topics: spoken.slice(0, 1).map((s) => ({ description: 'Project progress (demo)', sources: ref(s) })),
+    decisions: [],
+    suggestions: [],
+    action_items: [
+      ...(review ? [{ task: 'Review the pull request (demo)', assignee: null, deadline: 'before Friday', status: 'not_specified' as const, sources: ref(review) }] : []),
+      ...(connect ? [{ task: 'Connect the frontend to the backend (demo)', assignee: null, deadline: 'next week', status: 'planned' as const, sources: ref(connect) }] : []),
+    ],
+    important_dates: [],
+    follow_ups: [],
+    open_questions: [],
+    removed: 0,
+    cleared: 0,
+  }
+}
 
 export interface MockOptions {
   /** Simulated processing delay per segment, in ms. */
@@ -150,6 +173,7 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
         .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
     },
 
+    // Demo summaries are not translated: the language argument is ignored.
     async getSummary(sessionId, signal) {
       await sleep(100, signal)
       get(sessionId)
@@ -165,7 +189,10 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
         throw new ApiError('End the meeting before generating its summary.', { kind: 'http', status: 409, code: 'SESSION_ACTIVE' })
       }
       const spoken = segments.get(sessionId)!.filter((x) => x.status === 'completed' && x.original_text)
-      const base = { session_id: sessionId, provider: 'mock', model: 'mock', ai_generated: false, updated_at: now().toISOString() }
+      const base = {
+        session_id: sessionId, provider: 'mock', model: 'mock', ai_generated: false, updated_at: now().toISOString(),
+        insights: null, insights_error: null, language: 'en' as const, translated_by: null,
+      }
       const summary: MeetingSummary = spoken.length === 0
         ? { ...base, status: 'failed', overview: null, key_points: [], decisions: [], action_items: [], open_questions: [], error_code: 'EMPTY_TRANSCRIPT', message: 'The meeting has no recognised speech to summarise.' }
         : {
@@ -178,6 +205,7 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
             open_questions: [],
             error_code: null,
             message: null,
+            insights: demoInsights(spoken),
           }
       summaries.set(sessionId, summary)
       s.summary_status = summary.status
@@ -186,7 +214,27 @@ export function createMockApi(opts: MockOptions = {}): MeetingApi {
 
     async getServerInfo(signal) {
       await sleep(50, signal)
-      return { mode: 'mock', asr: 'demo', translation: 'demo', summary: 'demo', cloud: false, providers: null }
+      return { mode: 'mock', asr: 'demo', translation: 'demo', summary: 'demo', cloud: false, providers: null, languages: ['en', 'tr', 'fa'], questions: 'demo' }
+    },
+
+    /** DEMO: points at the sample lines that share words with the question. Not AI. */
+    async ask(sessionId, question, _history, signal) {
+      await sleep(400, signal)
+      get(sessionId)
+      const asked = words(question)
+      const hits = segments.get(sessionId)!.filter((s) => s.status === 'completed' && [...words(`${s.original_text} ${s.translated_text}`)].some((w) => asked.has(w)))
+      const base: AskAnswer = { question, found: false, answer: null, citations: [], grounded: null, scope: 'full', provider: 'demo', model: 'demo', demo: true }
+      if (hits.length === 0) return base
+      return {
+        ...base,
+        found: true,
+        answer: `DEMO (no AI was used): these sample lines share words with your question.`,
+        citations: hits.slice(0, 3).map((s) => ({ segment_id: s.segment_id, sequence_number: s.sequence_number, start_ms: s.start_ms ?? 0, text: s.original_text, translation: s.translated_text })),
+      }
+    },
+
+    async downloadReport() {
+      throw new ApiError('PDF reports are made by the backend; demo mode has no backend.', { kind: 'http', status: 501, code: 'DEMO_UNAVAILABLE' })
     },
   }
 }

@@ -1,4 +1,4 @@
-import type { LanguageCode, MeetingSession, MeetingSummary, ServerInfo, SummaryStatus, TranscriptSegment } from '../types/api'
+import type { ActionStatus, AskAnswer, Citation, LanguageCode, MeetingInsights, MeetingSession, MeetingSummary, ServerInfo, SourceRef, SummaryStatus, TranscriptSegment } from '../types/api'
 import { ApiError } from './http'
 
 // Responses are checked here instead of trusted (docs/api.md). Anything missing a required field is rejected with a
@@ -16,7 +16,7 @@ function invalid(what: string): never {
 
 function lang(v: unknown, fallback?: LanguageCode): LanguageCode {
   const s = str(v)?.toLowerCase()
-  if (s === 'en' || s === 'tr') return s
+  if (s === 'en' || s === 'tr' || s === 'fa') return s
   if (fallback) return fallback
   return invalid('language code')
 }
@@ -66,6 +66,90 @@ export function toSummary(raw: unknown, sessionId: string): MeetingSummary {
     error_code: str(raw.error_code),
     message: str(raw.message),
     updated_at: str(raw.updated_at),
+    insights: toInsights(raw.insights),
+    insights_error: str(raw.insights_error),
+    language: lang(raw.language, 'en'),
+    translated_by: str(raw.translated_by),
+  }
+}
+
+/** Sources that name a transcript part; items without any are dropped (the backend guarantees them). */
+function sources(v: unknown): SourceRef[] {
+  if (!Array.isArray(v)) return []
+  return v.filter(isObj).flatMap((s) => {
+    const seq = num(s.sequence_number)
+    const id = str(s.segment_id)
+    return seq != null && id ? [{ segment_id: id, sequence_number: seq, start_ms: num(s.start_ms) ?? 0 }] : []
+  })
+}
+
+const STATUSES: readonly ActionStatus[] = ['not_specified', 'planned', 'in_progress', 'done', 'blocked']
+const nonEmpty = (v: unknown): string | null => {
+  const s = str(v)?.trim()
+  return s ? s : null
+}
+
+function items<T>(v: unknown, map: (o: Obj) => T | null): T[] {
+  return Array.isArray(v) ? v.filter(isObj).map(map).filter((x): x is T => x !== null) : []
+}
+
+export function toInsights(raw: unknown): MeetingInsights | null {
+  if (!isObj(raw)) return null
+  const note = (o: Obj) => {
+    const d = nonEmpty(o.description)
+    const src = sources(o.sources)
+    return d && src.length ? { description: d, sources: src } : null
+  }
+  return {
+    topics: items(raw.topics, note),
+    decisions: items(raw.decisions, (o) => {
+      const n = note(o)
+      return n && { ...n, decided_by: nonEmpty(o.decided_by) }
+    }),
+    suggestions: items(raw.suggestions, note),
+    action_items: items(raw.action_items, (o) => {
+      const task = nonEmpty(o.task)
+      const src = sources(o.sources)
+      if (!task || !src.length) return null
+      const status = STATUSES.find((s) => s === o.status) ?? 'not_specified'
+      return { task, assignee: nonEmpty(o.assignee), deadline: nonEmpty(o.deadline), status, sources: src }
+    }),
+    important_dates: items(raw.important_dates, (o) => {
+      const n = note(o)
+      const date = nonEmpty(o.date)
+      return n && date ? { ...n, date } : null
+    }),
+    follow_ups: items(raw.follow_ups, note),
+    open_questions: items(raw.open_questions, (o) => {
+      const q = nonEmpty(o.question)
+      const src = sources(o.sources)
+      return q && src.length ? { question: q, sources: src } : null
+    }),
+    removed: num(raw.removed) ?? 0,
+    cleared: num(raw.cleared) ?? 0,
+  }
+}
+
+export function toAskAnswer(raw: unknown, question: string): AskAnswer {
+  if (!isObj(raw) || typeof raw.found !== 'boolean') return invalid('answer')
+  const citations: Citation[] = Array.isArray(raw.citations)
+    ? raw.citations.filter(isObj).flatMap((c) => {
+        const [ref] = sources([c])
+        return ref ? [{ ...ref, text: str(c.text) ?? '', translation: str(c.translation) ?? '' }] : []
+      })
+    : []
+  const answer = nonEmpty(raw.answer)
+  // An answer without a cited part is never shown as found.
+  const found = raw.found && !!answer && citations.length > 0
+  return {
+    question: str(raw.question) ?? question,
+    found,
+    answer: found ? answer : null,
+    citations: found ? citations : [],
+    grounded: typeof raw.grounded === 'boolean' ? raw.grounded : null,
+    scope: raw.scope === 'retrieved' ? 'retrieved' : 'full',
+    provider: str(raw.provider) ?? 'unknown',
+    model: str(raw.model) ?? '',
   }
 }
 
@@ -85,6 +169,10 @@ export function toServerInfo(raw: unknown): ServerInfo {
     summary: named[2],
     cloud,
     providers,
+    languages: Array.isArray(raw.languages)
+      ? raw.languages.map((l) => str(l)?.toLowerCase()).filter((l): l is LanguageCode => l === 'en' || l === 'tr' || l === 'fa')
+      : ['en', 'tr'],
+    questions: str(raw.questions),
   }
 }
 

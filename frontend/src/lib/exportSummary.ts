@@ -1,4 +1,5 @@
-import type { MeetingSummary } from '../types/api'
+import type { MeetingSummary, SourceRef } from '../types/api'
+import { formatClock } from './format'
 
 export interface SummaryMeta {
   title?: string | null
@@ -28,7 +29,26 @@ export function buildSummaryMarkdown(summary: MeetingSummary, meta: SummaryMeta 
   for (const k of summary.key_points) {
     lines.push(`## ${k.title && k.title !== 'Topics' ? k.title : 'Key topics'}`, '', ...k.points.map((p) => `- ${p}`), '')
   }
-  lines.push(...list('Decisions', summary.decisions), ...list('Action items', summary.action_items), ...list('Open questions', summary.open_questions))
+  const ins = summary.insights
+  if (ins) {
+    const at = (src: SourceRef[]) => (src.length ? ` [${src.slice(0, 4).map((s) => formatClock(s.start_ms)).join(', ')}]` : '')
+    const status: Record<string, string> = { not_specified: 'not stated', planned: 'planned', in_progress: 'in progress', done: 'done', blocked: 'blocked' }
+    lines.push(
+      ...list('Decisions', ins.decisions.map((d) => `${d.description} (decided by: ${d.decided_by ?? 'not stated'})${at(d.sources)}`)),
+      ...(ins.suggestions.length ? list('Proposed, not agreed', ins.suggestions.map((x) => `${x.description}${at(x.sources)}`)) : []),
+      ...list('Action items', ins.action_items.map((a) => `${a.task} — owner: ${a.assignee ?? 'not stated'}; deadline: ${a.deadline ?? 'not stated'}; status: ${status[a.status]}${at(a.sources)}`)),
+      ...list('Deadlines and dates', [
+        ...ins.action_items.filter((a) => a.deadline).map((a) => `${a.deadline} — ${a.task}`),
+        ...ins.important_dates.map((d) => `${d.date} — ${d.description}`),
+      ]),
+      ...list('Unresolved questions', ins.open_questions.map((q) => `${q.question}${at(q.sources)}`)),
+      '_Times in brackets point to the transcript parts each item comes from._',
+      '',
+    )
+  } else {
+    lines.push(...list('Decisions', summary.decisions), ...list('Action items', summary.action_items), ...list('Open questions', summary.open_questions))
+  }
+  if (summary.language !== 'en') lines.push(`_Machine-translated from English${summary.translated_by ? ` (${summary.translated_by})` : ''}._`, '')
   return lines.join('\n').trimEnd() + '\n'
 }
 

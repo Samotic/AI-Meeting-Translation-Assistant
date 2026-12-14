@@ -2,6 +2,7 @@ import { ArrowLeftRight, ChevronDown } from 'lucide-react'
 import { useId } from 'react'
 import { cx } from '../../lib/cx'
 import { LANGUAGES, isLanguageCode, selectLanguage, swapPair, type LanguagePair } from '../../lib/languages'
+import type { LanguageCode } from '../../types/api'
 
 function LanguageSelect({
   label,
@@ -9,12 +10,14 @@ function LanguageSelect({
   onChange,
   disabled,
   tone,
+  available,
 }: {
   label: string
   value: string
   onChange: (code: string) => void
   disabled?: boolean
   tone: 'sky' | 'violet'
+  available: readonly LanguageCode[]
 }) {
   const id = useId()
   return (
@@ -33,7 +36,7 @@ function LanguageSelect({
             tone === 'sky' ? 'border-l-cyan/70' : 'border-l-teal/70',
           )}
         >
-          {LANGUAGES.map((l) => (
+          {LANGUAGES.filter((l) => available.includes(l.code) || l.code === value).map((l) => (
             <option key={l.code} value={l.code}>
               {l.name}
             </option>
@@ -49,10 +52,13 @@ export function LanguageControls({
   pair,
   onChange,
   disabled,
+  available = ['en', 'tr'],
 }: {
   pair: LanguagePair
   onChange: (pair: LanguagePair) => void
   disabled?: boolean
+  /** Languages the server can handle (GET /health); Persian only when it can translate it. */
+  available?: readonly LanguageCode[]
 }) {
   return (
     <div className="flex w-full items-end gap-2" role="group" aria-label="Meeting languages">
@@ -60,6 +66,7 @@ export function LanguageControls({
         label="Spoken language"
         value={pair.source}
         tone="sky"
+        available={available}
         disabled={disabled}
         onChange={(v) => isLanguageCode(v) && onChange(selectLanguage(pair, 'source', v))}
       />
@@ -77,6 +84,7 @@ export function LanguageControls({
         label="Translate to"
         value={pair.target}
         tone="violet"
+        available={available}
         disabled={disabled}
         onChange={(v) => isLanguageCode(v) && onChange(selectLanguage(pair, 'target', v))}
       />

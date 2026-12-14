@@ -5,9 +5,9 @@ export function processingText(info: ServerInfo | null, demo: boolean): string {
   if (demo) return 'Demo mode: no audio leaves this browser tab and the text is sample text.'
   if (!info) return 'The backend did not say where speech is processed. Depending on its configuration, audio may be sent to a cloud service (Groq).'
   if (info.cloud) {
-    return 'This backend uses Groq, a cloud service: audio parts and transcript text are sent to Groq for speech recognition, translation or the summary, under Groq’s own terms.'
+    return 'This backend uses Groq, a cloud service: audio parts and transcript text are sent to Groq for speech recognition, translation, the summary and answers to your questions about the meeting, under Groq’s own terms.'
   }
-  return 'Speech recognition, translation and the summary run on the computer that runs the backend. No cloud AI service is used.'
+  return 'Speech recognition, translation, the summary and answers to questions run on the computer that runs the backend. No cloud AI service is used.'
 }
 
 const ACK_PREFIX = 'meeting-translator:privacy-ack:'

@@ -52,6 +52,13 @@ export interface RequestOptions {
   signal?: AbortSignal
   timeoutMs?: number
   headers?: Record<string, string>
+  /** 'blob' for binary answers (the PDF report); errors are still read as JSON. */
+  responseType?: 'json' | 'blob'
+}
+
+/** Like request(), for a binary answer (the PDF report). Errors are still JSON. */
+export async function requestBlob(baseUrl: string, path: string, opts: RequestOptions = {}): Promise<Blob> {
+  return request<Blob>(baseUrl, path, { ...opts, responseType: 'blob' })
 }
 
 export async function request<T>(baseUrl: string, path: string, opts: RequestOptions = {}): Promise<T> {
@@ -95,6 +102,7 @@ export async function request<T>(baseUrl: string, path: string, opts: RequestOpt
     opts.signal?.removeEventListener('abort', onAbort)
   }
 
+  if (opts.responseType === 'blob' && res.ok) return (await res.blob()) as T
   const text = await res.text().catch(() => '')
   let data: unknown = null
   if (text) {

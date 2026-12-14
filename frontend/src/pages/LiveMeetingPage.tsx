@@ -11,6 +11,7 @@ import { MeetingControls } from '../components/meeting/MeetingControls'
 import { PrivacyNotice } from '../components/meeting/PrivacyNotice'
 import { rowFromLive } from '../components/meeting/rows'
 import { DemoBadge, TranscriptPanels } from '../components/meeting/TranscriptPanels'
+import { AskPanel } from '../components/intelligence/AskPanel'
 import { SummaryPanel } from '../components/summary/SummaryPanel'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/Dialog'
@@ -182,7 +183,7 @@ export function LiveMeetingPage() {
                 className="h-11 w-full rounded-xl border border-line bg-surface/70 px-3 text-ink placeholder:text-faint hover:border-line-hi disabled:opacity-60"
               />
             </label>
-            <LanguageControls pair={sessionLangs} onChange={setPair} disabled={!canStart} />
+            <LanguageControls pair={sessionLangs} onChange={setPair} disabled={!canStart} available={serverInfo?.languages ?? ['en', 'tr']} />
             {!canStart && <p className="text-xs text-muted">Title and languages are fixed for this meeting.</p>}
           </section>
           {canStart && <PrivacyNotice info={serverInfo} demo={demo} accepted={accepted} onAcceptedChange={changeAccepted} />}
@@ -284,7 +285,12 @@ export function LiveMeetingPage() {
           autoGenerate
           meta={{ title: session.title, duration: formatDuration(elapsedMs) }}
           onActivity={setSummaryActivity}
+          languages={[session.source_language, session.target_language]}
         />
+      )}
+
+      {phase === 'completed' && session && completedSegments.some((s) => s.original_text.trim()) && (
+        <AskPanel sessionId={session.session_id} source={session.source_language} target={session.target_language} cloud={!!serverInfo?.cloud} />
       )}
 
       <p className="text-center text-xs text-faint">

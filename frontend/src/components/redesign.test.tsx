@@ -146,7 +146,7 @@ describe('Live meeting core', () => {
     const api: MeetingApi = {
       ...createMockApi(),
       mode: 'real',
-      getServerInfo: async () => ({ mode: 'real', asr: 'local:base.en', translation: 'local', summary: 'local', cloud: false, providers: null }),
+      getServerInfo: async () => ({ mode: 'real', asr: 'local:base.en', translation: 'local', summary: 'local', cloud: false, providers: null, languages: ['en', 'tr'], questions: null }),
     }
     renderAt('/meeting', api)
     const status = await screen.findByRole('region', { name: 'System status' })
@@ -179,6 +179,10 @@ describe('Summary intelligence', () => {
     error_code: null,
     message: null,
     updated_at: null,
+    insights: null,
+    insights_error: null,
+    language: 'en',
+    translated_by: null,
   }
 
   it('exports exactly what the summary says: no invented owners or deadlines', () => {

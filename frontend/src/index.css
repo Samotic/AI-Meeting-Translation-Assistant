@@ -150,3 +150,13 @@
   }
   .core-spin, .core-spin-rev, .core-sweep, .core-breathe { animation: none !important; }
 }
+
+/* A transcript part cited by an extracted item or an answer, after its time was clicked. */
+@keyframes evidence-flash {
+  0%, 30% { box-shadow: 0 0 0 2px var(--color-cyan); background-color: color-mix(in oklab, var(--color-cyan) 14%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.evidence-flash { animation: evidence-flash 2.4s ease-out; outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  .evidence-flash { animation: none; box-shadow: 0 0 0 2px var(--color-cyan); }
+}
