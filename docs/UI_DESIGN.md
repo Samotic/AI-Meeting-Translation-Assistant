@@ -60,6 +60,13 @@ Typography: Inter (falling back to the system sans-serif font) for text, and a m
 | `SessionList` (archive rows) | `components/meeting/SessionList.tsx` |
 | `AppShell` (navigation, backend connection indicator) | `components/layout/AppShell.tsx` |
 
+### Meeting intelligence (`components/intelligence/`)
+
+- **Summary panel**: short summary, detailed discussion points, then the extracted details (`InsightsView`): decisions with "decided by", proposals that were not agreed, action items with owner, deadline and status, deadlines and dates, unresolved questions and follow-ups. A missing owner or deadline reads "Not stated". Every item has time chips (`EvidenceChips`) that scroll the transcript to the cited part and flash it (`lib/evidence.ts`, `.evidence-flash`; no animation with reduced motion).
+- **Language switch** (English / the meeting's other language): the server translates the summary on request; the panel says "Machine-translated from English" and Persian is laid out right to left.
+- **PDF report** button (with an optional transcript); disabled in demo mode with the reason in its tooltip.
+- **Ask about this meeting** (`AskPanel`): example questions, a conversation with follow-ups, answers with their cited parts (click to see them in the transcript), a clear "Not found in the transcript", a warning when an answer's words are not in its sources, and a note when Groq receives the question.
+
 ## Motion, performance, accessibility
 
 - **Animation:** the rings rotate with CSS animations whose speed depends on the state. The waveform is drawn on a canvas, so React does not re-render on every frame. The animation loop stops when the microphone stops or the page is closed. No animation library is used.
