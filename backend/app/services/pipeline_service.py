@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -37,7 +38,11 @@ class Pipeline:
             if self.asr is None or self.translator is None:
                 raise ApiError("SERVICE_UNAVAILABLE", "Speech recognition or translation is not configured.", 503)
             try:
-                result = await asyncio.wait_for(asyncio.to_thread(self.asr.transcribe, data, session.source_language, start, duration), self.settings.timeout)
+                call = functools.partial(self.asr.transcribe, data, session.source_language, start, duration)
+                previous = self._previous_text(session_id, sequence)
+                if previous and getattr(self.asr, "accepts_prompt", False):
+                    call = functools.partial(call, prompt=previous)
+                result = await asyncio.wait_for(asyncio.to_thread(call), self.settings.timeout)
             except TimeoutError: raise ApiError("ASR_TIMEOUT", "Speech recognition timed out.", 504)
             except InvalidAudioError: raise ApiError("INVALID_AUDIO", "The audio could not be decoded.", 422)
             except NoSpeechError: return self._silent(session, session_id, sequence, start, duration)
@@ -48,7 +53,10 @@ class Pipeline:
             asr_provider = getattr(result, "provider", None) or getattr(self.asr, "name", None)
             translation, mt_provider = None, getattr(self.translator, "name", None)
             try:
-                output = await asyncio.wait_for(asyncio.to_thread(self.translator.translate, result.text, session.source_language, session.target_language), self.settings.timeout)
+                translate = functools.partial(self.translator.translate, result.text, session.source_language, session.target_language)
+                if getattr(self.translator, "accepts_context", False) and previous:
+                    translate = functools.partial(translate, context=previous)
+                output = await asyncio.wait_for(asyncio.to_thread(translate), self.settings.timeout)
                 translation = output if isinstance(output, str) else getattr(output, "text", None)
                 mt_provider = getattr(output, "provider", None) or mt_provider
             except TimeoutError:
@@ -70,6 +78,23 @@ class Pipeline:
         finally:
             self.storage.release(session_id, sequence)
             await upload.close()
+
+    def _previous_text(self, session_id, sequence):
+        """Recognised text of the part just before this one, if it is stored.
+
+        Speech recognisers that accept it (T04's adapters) get it as context.
+        Without it, Whisper on Groq dropped the half-sentence at the start of
+        a part (measured 10 Dec 2026: "build is ready. Maria will check the
+        Android build tomorrow." was missing). Parts are sent one after the
+        other, so the previous one is usually stored; if not, none is sent.
+        """
+        try:
+            for seg in self.storage.transcript(session_id):
+                if seg.sequence_number == sequence - 1:
+                    return seg.original_text.strip() or None
+        except Exception:
+            log.warning("Previous part of %s could not be read for context", session_id)
+        return None
 
     def _silent(self, session, session_id, sequence, start, duration):
         """A silent chunk is a normal outcome: the frontend shows it quietly."""

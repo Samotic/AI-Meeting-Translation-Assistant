@@ -22,7 +22,7 @@ from app.models import MeetingSession as SessionRow
 from app.models import MeetingSummary as SummaryRow
 from app.models import SegmentStatus, SessionStatus, SummaryStatus
 from app.models import TranscriptSegment as SegmentRow
-from app.models.schemas import KeyPoint, MeetingSession, MeetingSummary, TranscriptSegment
+from app.models.schemas import KeyPoint, MeetingInsights, MeetingSession, MeetingSummary, TranscriptSegment
 from app.services.storage.session_store import duplicate, finished, meeting_duration_ms, missing, summary_busy
 
 _SEGMENT_TO_DB = {"completed": SegmentStatus.SUCCESS, "empty": SegmentStatus.EMPTY, "failed": SegmentStatus.FAILED}
@@ -46,6 +46,15 @@ def _loads(text: str | None) -> list:
     except ValueError:
         return []
     return value if isinstance(value, list) else []
+
+
+def _insights(text: str | None) -> MeetingInsights | None:
+    if not text:
+        return None
+    try:
+        return MeetingInsights.model_validate_json(text)
+    except ValueError:  # written by another version: show the summary without it
+        return None
 
 
 class DatabaseStorage:
@@ -86,6 +95,7 @@ class DatabaseStorage:
             open_questions=_loads(row.open_questions_json), markdown=row.summary_markdown,
             provider=row.provider, model=row.model, ai_generated=row.provider != "mock",
             error_code=row.error_code, created_at=_utc(row.created_at), updated_at=_utc(row.updated_at),
+            insights=_insights(row.insights_json), insights_error=row.insights_error,
         )
 
     def _row(self, db: Session, session_id: str) -> SessionRow:
@@ -203,7 +213,7 @@ class DatabaseStorage:
                 db.add(SummaryRow(session_id=session_id, status=SummaryStatus.PENDING))
             else:
                 for name in ("summary_markdown", "overview", "key_points_json", "decisions_json", "action_items_json",
-                             "open_questions_json", "provider", "model", "error_code"):
+                             "open_questions_json", "provider", "model", "error_code", "insights_json", "insights_error"):
                     setattr(current, name, None)
                 current.status = SummaryStatus.PENDING
                 current.updated_at = datetime.now(timezone.utc)
@@ -233,6 +243,8 @@ class DatabaseStorage:
             target.provider = summary.provider
             target.model = summary.model
             target.error_code = summary.error_code if summary.status == "failed" else None
+            target.insights_json = summary.insights.model_dump_json() if summary.insights is not None else None
+            target.insights_error = summary.insights_error
             target.updated_at = datetime.now(timezone.utc)
             if row.summary is None:
                 db.add(target)

@@ -61,7 +61,7 @@ cd frontend
 npm run dev
 ```
 
-`GET http://127.0.0.1:8000/health` shows the active providers and whether a cloud service is used. Demo walkthrough: [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+`GET http://127.0.0.1:8000/health` shows the active providers and whether a cloud service is used. Demo walkthrough: [DEMO_SCRIPT.md](DEMO_SCRIPT.md). Interface design and what each state of the AI core means: [UI_DESIGN.md](UI_DESIGN.md).
 
 ## Automated tests
 
@@ -109,16 +109,28 @@ Apple M5, macOS 26.7.3, Python 3.12, Chrome (Playwright), no Groq key. Speech: a
 | 9 | Page refresh during recording | Passed. The meeting and the parts sent so far are kept; History shows it as not finished; **Finish meeting** then **Generate summary** works |
 | 10 | Regression | Backend 290 passed, 4 skipped (Groq live ×3, slow local Whisper ×1; the slow test passes when run with real speech). Frontend: typecheck, lint, 61 unit tests, build, 4 demo browser tests passed |
 
-**Not tested: Groq.** No Groq key was available, so Groq speech recognition, translation and summary were not run against the real service. Only their "no key" error paths were (5, 7, 8).
+**Groq (tested 10 Dec 2026, with a real key).** The three live Groq tests passed (speech recognition, wrong key, summary: `ASR_RUN_LIVE=1 ASR_TEST_AUDIO=<speech.wav> pytest tests/asr/test_asr_live_groq.py tests/summary/test_summary_live.py`). The same 29.6 s meeting was sent through the API with Groq for all three steps (`whisper-large-v3-turbo`, `openai/gpt-oss-120b`):
+
+| Part length | Result |
+|---|---|
+| 20 s (the website's default) | Text word for word, correct Turkish, summary with the right decision (release on Friday) and both tasks with their deadlines. About 1–2 s per part, under 2 s for the summary |
+| 5 s | Text mostly right, but at part borders Whisper lost or replaced words ("on Friday" became "of the mobile app"), and two parts came back without capitals or punctuation. Use 10–20 s parts with Groq |
+
+Found and fixed with Groq: the pipeline did not give the speech recogniser the previous part's text, so Whisper on Groq dropped the half-sentence at the start of a part ("build is ready. Maria will check the Android build tomorrow." was missing, and with it Maria's task). It now passes the previous part's text as context (T04's adapters were built for this); local Whisper also kept every word with it.
+
+The "no key" scenarios (5, 7, 8) need the key hidden from the test backend now that `.env` has one: start it with `GROQ_API_KEY=` (empty), which `.env` does not override. Run that way, all three passed again.
 
 Found and fixed while running these tests:
 
 - The offline summary model invented a whole meeting ("John – send a survey", "next quarter's goals") for an 11-word greeting and for a 55-word goodbye message. Now a transcript under 25 words is not summarised, and statements whose words do not occur in the transcript are removed. If the overview itself is unsupported, nothing is saved (`SUMMARY_UNGROUNDED`). The check removed nothing from real meeting summaries in our tests.
 - T06's log filter broke every uvicorn access-log line (`TypeError`); fixed, with a test.
+- The offline model sometimes glued the next heading to a bullet (`... on Monday. # Action items`) or used `#` instead of `##`, so action items were listed under Decisions. The parser now recognises those headings; a test uses the real output.
+
+**Update, 10 Dec 2026 (AI core redesign, [UI_DESIGN.md](UI_DESIGN.md)):** backend 293 passed, 4 skipped (the 3 Groq tests pass when run with the key); frontend typecheck, lint, 87 unit tests, build and 4 demo browser tests passed. One more real meeting was recorded through the redesigned interface with local models (screens checked at desktop and phone width). The real end-to-end suite (`e2e-real`, scenarios 1–9, local models, no Groq key) was re-run on the redesigned site and all 9 tests passed.
 
 ## Known limits
 
-- **Groq untested** (no key); see above.
+- **Groq and short parts:** with 5 s parts Groq's Whisper can lose or replace words at part borders; keep the default 20 s parts. Groq was tested with one synthetic (text-to-speech) meeting, not with real recorded meetings or Turkish speech.
 - **Summary quality:** the offline model is small (1.5B). Its summaries of real meetings were correct in our tests, but it sometimes puts an item under the wrong heading (e.g. a task listed as a decision). The grounding check is lexical: it removes unsupported statements, but cannot prove the remaining ones correct. The UI says to check the summary against the transcript.
 - **Sentence splitting:** each part is recognised and translated on its own, so a sentence cut by a part boundary is translated in two pieces. Longer parts (`VITE_SEGMENT_MS`, default 20 s) reduce this.
 - **Failed translations after the meeting:** a part whose translation failed can be retried only while the meeting is recording; after **End meeting** it stays marked as failed (the original text is kept).

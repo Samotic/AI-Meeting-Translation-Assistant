@@ -17,6 +17,8 @@ class Settings:
     require_session_token: bool = False
     rate_limit_per_minute: int = 0  # 0 = no rate limit
     summary_timeout: float = field(default_factory=lambda: float(os.getenv("SUMMARY_TIMEOUT_SECONDS", "900")))
+    #: Questions, translated summaries and PDF reports per meeting per minute (0 = no limit).
+    ai_requests_per_minute: int = field(default_factory=lambda: int(os.getenv("AI_REQUESTS_PER_MINUTE", "20")))
 
 
 def live_settings() -> Settings:

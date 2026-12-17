@@ -30,6 +30,8 @@ The served app (`backend/app/main.py`, `create_live_app`) picks providers from e
 | **ASR (R4)**, `ASR_PROVIDER` | `local`: faster-whisper (Whisper `base`/`base.en`), or `groq`: `whisper-large-v3-turbo` | `local`: the backend machine. `groq`: Groq cloud API (outside this machine) | `groq`: each audio part (about 5-10 s) | Governed by Groq's terms and privacy policy; not verified by this project | HTTPS (Groq SDK), key from the `GROQ_API_KEY` env var on the backend only |
 | **MT (R5)**, `MT_PROVIDER` | `local`: OPUS-MT (Helsinki-NLP tc-big en↔tr, CTranslate2), or `groq`: chat model | `local`: the backend machine. `groq`: Groq cloud API | `groq`: the recognised text of each part | As above | As above |
 | **Summary (R4)**, `SUMMARY_PROVIDER` | `local`: Qwen2.5-1.5B-Instruct (int8, CTranslate2), or `groq`: `openai/gpt-oss-120b` | `local`: the backend machine. `groq`: Groq cloud API | `groq`: the whole transcript text, once, when the user asks for the summary | As above | As above |
+| **Meeting intelligence** (extracted details, questions, translated summary), same provider as the summary | As the summary | As the summary | `groq`: the transcript again for the extracted details (with the summary); for a question, the question, up to 4 earlier questions and answers, and the whole transcript or the parts that match it; for a translated summary, the summary text. Nothing is sent before the user asks | As above | As above |
+| **PDF report** | fpdf2 on the backend | The backend machine | Nothing: made from stored data (a translated report first uses the translated summary above) | Not stored; generated per request (`Cache-Control: no-store`) | Same token check as every meeting route |
 
 The `mock` providers (`BACKEND_MODE=mock`) send nothing anywhere and produce text visibly labelled as fake. The browser never talks to Groq directly, and the key is never sent to the browser.
 
@@ -73,6 +75,8 @@ The served app stores meetings in this database (`DATABASE_URL`, default SQLite 
 | `meeting_summaries` | `decisions_json` | Decisions, JSON text (nullable) |
 | `meeting_summaries` | `action_items_json` | Action items, JSON text (nullable) |
 | `meeting_summaries` | `open_questions_json` | Open questions, JSON text (nullable) |
+| `meeting_summaries` | `insights_json` | Extracted decisions, proposals, action items (assignee and deadline only when the transcript names them), dates, follow-ups, open questions and topics, each with the transcript parts it cites; JSON text (nullable) |
+| `meeting_summaries` | `insights_error` | Why insights are missing although the summary was saved (e.g. `AI_RATE_LIMITED`); `NULL` otherwise |
 | `meeting_summaries` | `provider` | Which summarizer wrote it (`groq`, `local`, `mock`) |
 | `meeting_summaries` | `model` | Model name used (nullable) |
 | `meeting_summaries` | `error_code` | Error code when `failed` (e.g. `SUMMARY_TIMEOUT`); `NULL` otherwise |

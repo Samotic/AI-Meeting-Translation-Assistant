@@ -75,6 +75,68 @@ class KeyPoint(BaseModel):
     points: list[str] = Field(default_factory=list)
 
 
+class SourceRef(BaseModel):
+    """A transcript part that supports an extracted item or an answer."""
+
+    segment_id: str
+    sequence_number: int
+    start_ms: int
+
+
+class Decision(BaseModel):
+    description: str
+    decided_by: str | None = None  # only when the transcript names who decided
+    sources: list[SourceRef]
+
+
+class Note(BaseModel):
+    """A topic, suggestion (proposed, not agreed) or follow-up."""
+
+    description: str
+    sources: list[SourceRef]
+
+
+ActionStatus = Literal["not_specified", "planned", "in_progress", "done", "blocked"]
+
+
+class ActionItem(BaseModel):
+    task: str
+    assignee: str | None = None   # null: no one is named in the transcript
+    deadline: str | None = None   # null: no deadline is stated
+    status: ActionStatus = "not_specified"
+    sources: list[SourceRef]
+
+
+class ImportantDate(BaseModel):
+    date: str
+    description: str
+    sources: list[SourceRef]
+
+
+class OpenQuestion(BaseModel):
+    question: str
+    sources: list[SourceRef]
+
+
+class MeetingInsights(BaseModel):
+    """Structured facts extracted from the transcript. Every item cites the
+    transcript parts it comes from; names and dates not found there are null."""
+
+    topics: list[Note] = Field(default_factory=list)
+    decisions: list[Decision] = Field(default_factory=list)
+    suggestions: list[Note] = Field(default_factory=list)
+    action_items: list[ActionItem] = Field(default_factory=list)
+    important_dates: list[ImportantDate] = Field(default_factory=list)
+    follow_ups: list[Note] = Field(default_factory=list)
+    open_questions: list[OpenQuestion] = Field(default_factory=list)
+    #: Items the model wrote that the checks removed (no valid source or unsupported text).
+    removed: int = 0
+    #: Names or dates the checks set to null because the cited lines do not contain them.
+    cleared: int = 0
+    provider: str | None = None
+    model: str | None = None
+
+
 class MeetingSummary(BaseModel):
     session_id: str
     status: Literal["pending", "completed", "failed"]
@@ -92,3 +154,41 @@ class MeetingSummary(BaseModel):
     message: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    insights: MeetingInsights | None = None
+    #: Why insights are missing although the summary exists (e.g. AI_RATE_LIMITED).
+    insights_error: str | None = None
+    #: Language of the text fields. Summaries are written in English; other
+    #: languages are machine translations of it (GET .../summary?language=tr).
+    language: str = "en"
+    translated_by: str | None = None
+
+
+class AskTurn(BaseModel):
+    question: str = Field(max_length=500)
+    answer: str = Field(default="", max_length=2000)
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    #: Earlier questions in this conversation (follow-ups). Same meeting only.
+    history: list[AskTurn] = Field(default_factory=list, max_length=4)
+
+
+class Citation(SourceRef):
+    text: str
+    translation: str = ""
+
+
+class AskAnswer(BaseModel):
+    question: str
+    found: bool
+    #: None when the transcript does not answer the question.
+    answer: str | None
+    citations: list[Citation] = Field(default_factory=list)
+    #: True: the answer's words occur in the cited parts. False: some do not.
+    #: None: not checkable (e.g. Persian text, which the word check does not cover).
+    grounded: bool | None = None
+    #: Lines given to the model: all of the transcript, or the parts retrieved for this question.
+    scope: Literal["full", "retrieved"] = "full"
+    provider: str
+    model: str

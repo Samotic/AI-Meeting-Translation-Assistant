@@ -47,16 +47,17 @@ class SpeechRecognizer:
     """contracts.ASR backed by the T04 service (app.services.asr)."""
 
     validates_audio = True  # T04 decodes every chunk with PyAV and rejects bad audio
+    accepts_prompt = True  # the previous part's text, as context across part borders
 
     def __init__(self, adapter):
         self.adapter = adapter
         self.name = f"{adapter.name}:{adapter.model}" if getattr(adapter, "model", "") else adapter.name
 
-    def transcribe(self, audio: bytes, language: str, offset_ms: int, duration_ms: int) -> TranscriptionResult:
+    def transcribe(self, audio: bytes, language: str, offset_ms: int, duration_ms: int, prompt: str | None = None) -> TranscriptionResult:
         from app.services.asr import ASRError
 
         try:
-            result = self.adapter.transcribe(audio, language=language, offset_ms=offset_ms)
+            result = self.adapter.transcribe(audio, language=language, offset_ms=offset_ms, prompt=prompt)
         except ASRError as err:
             code = err.code.value
             if code == "NO_SPEECH":
@@ -71,15 +72,18 @@ class SpeechRecognizer:
 class TextTranslator:
     """contracts.Translator backed by the T05 service (app.services.translation)."""
 
+    accepts_context = True  # the previous part's text keeps names and terms consistent (Groq uses it)
+
     def __init__(self, translator):
         self.translator = translator
         self.name = translator.name
 
-    def translate(self, text: str, source_language: str, target_language: str) -> TranslationOutput:
+    def translate(self, text: str, source_language: str, target_language: str,
+                  context: str | None = None) -> TranslationOutput:
         from app.services.translation import TranslationError
 
         try:
-            result = self.translator.translate(text, source_language, target_language)
+            result = self.translator.translate(text, source_language, target_language, context)
             return TranslationOutput(result.text, _label(result))
         except TranslationError as err:
             logger.warning("Translation failed: %s (%s)", err.code.value, err.provider)
@@ -111,6 +115,19 @@ def default_provider_env() -> None:
             os.environ[f"{kind}_PROVIDER"] = "groq" if has_key else "local"
             if has_key and not os.getenv(f"{kind}_FALLBACK"):
                 os.environ[f"{kind}_FALLBACK"] = "local"
+
+
+def available_languages() -> list[str]:
+    """Languages a new meeting may use. English and Turkish always work (offline
+    models exist). Persian needs a chat-model translator: offered only when Groq
+    is the translator or its fallback and a key is set. Every meeting pairs
+    English with one other language."""
+    languages = ["en", "tr"]
+    has_key = bool(os.getenv("GROQ_API_KEY", "").strip())
+    mt = {(os.getenv(k, "") or "").split(":")[0].strip().lower() for k in ("MT_PROVIDER", "MT_FALLBACK")}
+    if has_key and "groq" in mt:
+        languages.append("fa")
+    return languages
 
 
 def build_summarizer():

@@ -238,6 +238,40 @@ class Talk:
         return TranscriptionResult(line, offset_ms, offset_ms + duration_ms, provider="talk")
 
 
+def test_previous_part_text_is_sent_as_context(db_url):
+    """Groq's Whisper dropped the half-sentence at the start of a part when it
+    had no context (real run, 10 Dec 2026); T04's adapters accept the previous
+    part's text as a prompt."""
+    seen: list[tuple[int, str | None]] = []
+
+    class ContextASR:
+        name = "ctx"
+        accepts_prompt = True
+        def transcribe(self, audio, language, offset_ms, duration_ms, prompt=None):
+            seen.append((offset_ms, prompt))
+            return TranscriptionResult(f"Line at {offset_ms}.", offset_ms, offset_ms + duration_ms)
+
+    class PlainASR(Talk):  # no accepts_prompt: must never get a prompt argument
+        pass
+
+    class MT:
+        name = "mt"
+        def translate(self, text, *a):
+            return "çeviri"
+
+    with TestClient(create_app(settings=Settings(mode="mock", require_session_token=True), storage=open_database(), asr=ContextASR(), translator=MT())) as c:
+        sid, auth = new_meeting(c)
+        for seq in (1, 2, 3):
+            assert send(c, sid, auth, seq, (seq - 1) * 5000).status_code == 201
+        assert send(c, sid, auth, 5, 20000).status_code == 201  # part 4 missing: no context
+    assert seen == [(0, None), (5000, "Line at 0."), (10000, "Line at 5000."), (20000, None)]
+
+    with TestClient(create_app(settings=Settings(mode="mock", require_session_token=True), storage=open_database(), asr=PlainASR(), translator=MT())) as c:
+        sid, auth = new_meeting(c)
+        assert send(c, sid, auth, 1).status_code == 201
+        assert send(c, sid, auth, 2, 5000).status_code == 201
+
+
 def talk_meeting(c):
     sid, auth = new_meeting(c)
     for seq in range(1, 5):
@@ -414,6 +448,30 @@ def test_parse_sections_and_english_input():
     segs = [Seg("completed", "Merhaba", "Hello"), Seg("empty", "", ""), Seg("failed", "Cuma", "", 5000)]
     assert summary_input(segs, "tr", "en") == [{"start_ms": 0, "text": "Hello"}, {"start_ms": 5000, "text": "Cuma"}]
     assert summary_input(segs, "en", "tr")[0]["text"] == "Merhaba"
+
+
+def test_parse_sections_with_glued_or_single_hash_headings():
+    # Real output of the offline model (7 Dec 2026 run): the next heading was
+    # glued to the last bullet and written with one "#", so action items and
+    # the heading text ended up under Decisions.
+    raw = (
+        "# Meeting summary\n\n## Overview\nThe team agreed to release on Friday.\n\n"
+        "## Decisions\n- Release version 2 on Friday.\n"
+        "- The marketing email goes out on Monday. # Action items\n"
+        "- Daniel - write release notes by Thursday [00:15]\n"
+        "- Maria - check Android build tomorrow [00:25] # Open questions\n"
+        "None stated.\n"
+    )
+    fields = parse_sections(raw)
+    assert fields["decisions"] == ["Release version 2 on Friday.", "The marketing email goes out on Monday."]
+    assert fields["action_items"] == ["Daniel - write release notes by Thursday [00:15]", "Maria - check Android build tomorrow [00:25]"]
+    assert fields["open_questions"] == []
+    assert fields["overview"] == "The team agreed to release on Friday."
+
+    single = parse_sections("# Overview\nShip it.\n# Decisions\n- Ship on Friday\n### Action items:\n- Daniel writes notes\n")
+    assert (single["overview"], single["decisions"], single["action_items"]) == ("Ship it.", ["Ship on Friday"], ["Daniel writes notes"])
+    # A "#" that is not one of the five headings stays part of the text.
+    assert parse_sections("## Decisions\n- Use channel #general for updates\n")["decisions"] == ["Use channel #general for updates"]
 
 
 def test_offline_summarizer_missing_model_and_fallback(tmp_path):

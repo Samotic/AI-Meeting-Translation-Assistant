@@ -5,8 +5,8 @@ export function LanguageBadge({ code, tone = 'sky' }: { code: string; tone?: 'sk
     <span
       className={
         tone === 'sky'
-          ? 'rounded-md bg-sky-400/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-sky-200'
-          : 'rounded-md bg-violet-400/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-violet-200'
+          ? 'rounded-md bg-cyan/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-cyan'
+          : 'rounded-md bg-teal/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-teal'
       }
     >
       {code.toUpperCase()}

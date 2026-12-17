@@ -18,10 +18,12 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-#: Language pairs the project supports (README: English <-> Turkish).
-SUPPORTED_PAIRS = frozenset({("en", "tr"), ("tr", "en")})
+#: Language pairs the project supports. English <-> Turkish everywhere;
+#: English <-> Persian only with a chat-model provider (Groq): there is no
+#: offline Persian model, so the local translator rejects the pair.
+SUPPORTED_PAIRS = frozenset({("en", "tr"), ("tr", "en"), ("en", "fa"), ("fa", "en")})
 
-LANGUAGE_NAMES = {"en": "English", "tr": "Turkish"}
+LANGUAGE_NAMES = {"en": "English", "tr": "Turkish", "fa": "Persian (Farsi)"}
 
 #: Longest input accepted in one call (a 20 s chunk is ~400 characters).
 MAX_INPUT_CHARS = 5_000
@@ -93,7 +95,7 @@ def check_request(text: str, source_language: str, target_language: str, provide
     tgt = (target_language or "").strip().lower()
     if (src, tgt) not in SUPPORTED_PAIRS:
         raise TranslationError(MTErrorCode.UNSUPPORTED_LANGUAGE_PAIR,
-                               f"Unsupported language pair {src!r} -> {tgt!r}. Supported: en<->tr.",
+                               f"Unsupported language pair {src!r} -> {tgt!r}. Supported: en<->tr, en<->fa.",
                                provider=provider)
     clean = " ".join((text or "").split())
     if not clean:

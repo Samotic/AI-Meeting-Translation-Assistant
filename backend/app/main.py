@@ -15,7 +15,8 @@ from app.upload_limit import UploadLimitMiddleware
 
 log = logging.getLogger(__name__)
 
-def create_app(settings=None, storage=None, asr=None, translator=None, summarizer=None, providers=None):
+def create_app(settings=None, storage=None, asr=None, translator=None, summarizer=None, providers=None,
+               languages=None, chat=None):
     settings = settings or Settings()
     if settings.mode not in {"mock", "real"}: raise ValueError("BACKEND_MODE must be mock or real")
     if settings.max_audio_bytes < 1 or settings.timeout <= 0:
@@ -40,19 +41,26 @@ def create_app(settings=None, storage=None, asr=None, translator=None, summarize
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Accept", "X-Session-Token"])
     app.state.settings = settings
     app.state.storage = storage
-    app.state.sessions = SessionService(storage, require_token=settings.require_session_token)
+    from app.services.session_service import LANGUAGES
+    languages = list(languages or (("en", "tr", "fa") if settings.mode == "mock" else LANGUAGES))
+    app.state.sessions = SessionService(storage, require_token=settings.require_session_token, languages=languages)
     app.state.pipeline = Pipeline(storage, asr, translator, settings)
-    app.state.summaries = SummaryService(storage, summarizer, settings.summary_timeout)
+    app.state.summaries = SummaryService(storage, summarizer, settings.summary_timeout, chat=chat)
+    from app.services.intelligence.service import IntelligenceService
+    app.state.intelligence = IntelligenceService(storage, chat, translator, settings.timeout * 3,
+                                                 per_minute=settings.ai_requests_per_minute)
     app.include_router(router)
 
     @app.get("/health", tags=["health"])
     def health():
-        body = {"status": "ok", "mode": settings.mode, "session_token_required": settings.require_session_token}
+        body = {"status": "ok", "mode": settings.mode, "session_token_required": settings.require_session_token,
+                "languages": languages}
         if asr is not None and translator is not None and settings.mode == "real":
             body["asr"] = getattr(asr, "name", type(asr).__name__)
             body["translation"] = getattr(translator, "name", type(translator).__name__)
         if summarizer is not None:
             body["summary"] = getattr(summarizer, "name", type(summarizer).__name__)
+        body["questions"] = getattr(chat, "name", None)  # None: questions are not available
         if providers:
             body["providers"] = providers
         return body
@@ -94,12 +102,14 @@ def create_live_app(settings=None, storage=None):
         storage = open_database()
     if settings.mode != "real":
         return create_app(settings=settings, storage=storage, providers=_providers())
-    from app.services.live_adapters import build_live_adapters, build_summarizer
+    from app.services.intelligence.llm import build_chat_model
+    from app.services.live_adapters import available_languages, build_live_adapters, build_summarizer
 
     asr, translator = build_live_adapters()
     summarizer = build_summarizer()
     return create_app(settings=settings, storage=storage, asr=asr, translator=translator,
-                      summarizer=summarizer, providers=_providers())
+                      summarizer=summarizer, providers=_providers(), languages=available_languages(),
+                      chat=build_chat_model(summarizer))
 
 
 BACKEND_DIR = __import__("pathlib").Path(__file__).resolve().parents[1]

@@ -4,7 +4,7 @@
 //   segment status   completed | empty (silence, NO_SPEECH) | failed (error_code set)
 //   summary status   pending | completed | failed (error_code set)
 
-export type LanguageCode = 'en' | 'tr'
+export type LanguageCode = 'en' | 'tr' | 'fa'
 
 export type SessionStatus = 'active' | 'finished' | 'failed' | (string & {})
 
@@ -49,6 +49,62 @@ export interface SummaryKeyPoint {
   points: string[]
 }
 
+/** A transcript part that an extracted item or an answer is based on. */
+export interface SourceRef {
+  segment_id: string
+  sequence_number: number
+  start_ms: number
+}
+
+export type ActionStatus = 'not_specified' | 'planned' | 'in_progress' | 'done' | 'blocked'
+
+export interface InsightNote {
+  description: string
+  sources: SourceRef[]
+}
+
+export interface InsightDecision extends InsightNote {
+  /** Null: the transcript does not say who decided. */
+  decided_by: string | null
+}
+
+export interface InsightAction {
+  task: string
+  /** Null: no one is named in the transcript. */
+  assignee: string | null
+  /** Null: no deadline is stated. */
+  deadline: string | null
+  status: ActionStatus
+  sources: SourceRef[]
+}
+
+export interface InsightDate {
+  date: string
+  description: string
+  sources: SourceRef[]
+}
+
+export interface InsightQuestion {
+  question: string
+  sources: SourceRef[]
+}
+
+/** Structured facts extracted from the transcript, each with its sources. */
+export interface MeetingInsights {
+  topics: InsightNote[]
+  decisions: InsightDecision[]
+  /** Proposed in the meeting but not agreed. */
+  suggestions: InsightNote[]
+  action_items: InsightAction[]
+  important_dates: InsightDate[]
+  follow_ups: InsightNote[]
+  open_questions: InsightQuestion[]
+  /** Items the model wrote that the transcript checks removed. */
+  removed: number
+  /** Names or dates set to "not stated" because the cited parts do not contain them. */
+  cleared: number
+}
+
 /** The end-of-meeting AI summary (GET/POST /api/sessions/{id}/summary). */
 export interface MeetingSummary {
   session_id: string
@@ -65,6 +121,43 @@ export interface MeetingSummary {
   error_code: string | null
   message: string | null
   updated_at: string | null
+  /** Null when extraction was not run or failed (see insights_error). */
+  insights: MeetingInsights | null
+  insights_error: string | null
+  /** Language of the text: summaries are written in English, other languages are machine translations. */
+  language: LanguageCode
+  translated_by: string | null
+}
+
+export interface AskTurn {
+  question: string
+  answer: string
+}
+
+export interface Citation extends SourceRef {
+  text: string
+  translation: string
+}
+
+/** POST /api/sessions/{id}/ask: an answer from this meeting's transcript only. */
+export interface AskAnswer {
+  question: string
+  found: boolean
+  /** Null when the transcript does not answer the question. */
+  answer: string | null
+  citations: Citation[]
+  /** False: some words of the answer are not in the cited parts. Null: not checkable. */
+  grounded: boolean | null
+  scope: 'full' | 'retrieved'
+  provider: string
+  model: string
+  /** True for the labelled demo adapter (no AI). */
+  demo?: boolean
+}
+
+export interface ReportOptions {
+  language: LanguageCode
+  includeTranscript: boolean
 }
 
 /** What GET /health says about the backend (used by the privacy notice). */
@@ -77,6 +170,10 @@ export interface ServerInfo {
   cloud: boolean
   /** Null when the backend does not say. */
   providers: Record<string, string | null> | null
+  /** Languages a new meeting may use (Persian only when the server can translate it). */
+  languages: LanguageCode[]
+  /** The model that answers questions; null when questions are not available. */
+  questions: string | null
 }
 
 export interface TranscriptSegment {
@@ -135,10 +232,14 @@ export interface MeetingApi {
    * ApiError with status 404/405 is thrown and the UI says history is unavailable.
    */
   listSessions(signal?: AbortSignal): Promise<MeetingSession[]>
-  /** The stored summary, or null when none was generated yet. */
-  getSummary(sessionId: string, signal?: AbortSignal): Promise<MeetingSummary | null>
+  /** The stored summary, or null when none was generated yet. `language`: machine-translated to it. */
+  getSummary(sessionId: string, signal?: AbortSignal, language?: LanguageCode): Promise<MeetingSummary | null>
   /** Generate (or regenerate) the summary of a finished meeting. Can take minutes. */
   generateSummary(sessionId: string, signal?: AbortSignal): Promise<MeetingSummary>
   /** Where speech recognition, translation and the summary run. */
   getServerInfo(signal?: AbortSignal): Promise<ServerInfo>
+  /** Ask about this meeting; answered only from its transcript, with cited parts. */
+  ask(sessionId: string, question: string, history: AskTurn[], signal?: AbortSignal): Promise<AskAnswer>
+  /** The PDF report (GET /api/sessions/{id}/report.pdf). */
+  downloadReport(sessionId: string, opts: ReportOptions, signal?: AbortSignal): Promise<Blob>
 }

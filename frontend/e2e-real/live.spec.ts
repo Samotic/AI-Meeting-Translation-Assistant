@@ -12,8 +12,9 @@ import { join } from 'node:path'
 const stateDir = process.env.E2E_STATE_DIR ?? 'test-results'
 const statePath = (name: string) => join(stateDir, `${name}.json`)
 
-async function startMeeting(page: Page, title: string) {
+async function startMeeting(page: Page, title: string, target?: string) {
   await page.goto('/meeting')
+  if (target) await page.getByLabel('Translate to').selectOption(target)
   const notice = page.getByRole('region', { name: 'Privacy notice' })
   await expect(notice).toBeVisible()
   await notice.getByRole('checkbox').check()
@@ -175,4 +176,69 @@ test('@retry-local 8b the failed summary is retried after the provider is fixed'
   await summary(page).getByRole('button', { name: /try again/i }).click()
   await expect(summary(page).getByText('AI-generated')).toBeVisible({ timeout: 180_000 })
   await context.close()
+})
+
+// ------------------------------------------------------------ config: groq (key set)
+async function speakAndEnd(page: Page, title: string, target?: string) {
+  await startMeeting(page, title, target)
+  await expect(original(page).locator('p[lang="en"]').first()).toBeVisible({ timeout: 60_000 })
+  await page.waitForTimeout(25_000)
+  await endMeeting(page)
+}
+
+test('@groq 11 intelligence: linked details, evidence, questions, other language, PDF', async ({ page }) => {
+  await speakAndEnd(page, 'E2E Groq intelligence')
+  const s = summary(page)
+  await expect(s.getByText('AI-generated')).toBeVisible({ timeout: 180_000 })
+  await expect(s.getByText(/Groq \(cloud\)/)).toBeVisible()
+  const actions = s.getByRole('region', { name: 'Action items' })
+  await expect(actions).toBeVisible()
+  console.log(`SUMMARY: ${await s.innerText()}`)
+  // Evidence: the first time chip scrolls to and highlights its transcript part.
+  const chip = actions.getByRole('button', { name: /Show transcript part \d+ at/ }).first()
+  const seq = (await chip.getAttribute('aria-label'))!.match(/part (\d+)/)![1]
+  await chip.click()
+  await expect(page.locator(`#seg-${seq}`)).toHaveClass(/evidence-flash/)
+  // Questions: an answer with cited parts, and an honest "not found".
+  const ask = page.getByRole('region', { name: 'Ask about this meeting' })
+  const box = ask.getByLabel('Your question about this meeting')
+  await box.fill('When will the new version be released?')
+  await box.press('Enter')
+  await expect(ask.getByRole('list', { name: 'Cited transcript parts' }).first()).toBeVisible({ timeout: 90_000 })
+  await box.fill('What is the budget of the project in dollars?')
+  await box.press('Enter')
+  await expect(ask.getByText('Not found in the transcript.')).toBeVisible({ timeout: 90_000 })
+  console.log(`Q&A: ${await ask.innerText()}`)
+  // The summary in Turkish, labelled as a machine translation.
+  await s.getByRole('button', { name: 'Türkçe' }).click()
+  await expect(s.getByText(/Machine-translated from English/)).toBeVisible({ timeout: 120_000 })
+  console.log(`SUMMARY TR: ${await s.innerText()}`)
+  // The PDF report in Turkish, with the transcript.
+  await s.getByLabel('with transcript').check()
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), s.getByRole('button', { name: 'PDF report' }).click()])
+  const path = join(stateDir, 'report-tr.pdf')
+  await download.saveAs(path)
+  const { readFileSync } = await import('node:fs')
+  expect(readFileSync(path).subarray(0, 5).toString()).toBe('%PDF-')
+  expect(download.suggestedFilename()).toMatch(/-tr\.pdf$/)
+  await noFakeText(page)
+})
+
+test('@groq 12 Persian: right-to-left translation, Persian summary and PDF', async ({ page }) => {
+  await speakAndEnd(page, 'E2E Persian meeting', 'fa')
+  const fa = page.getByRole('region', { name: 'Translation · Persian (Farsi)' })
+  const first = fa.locator('p[lang="fa"]').first()
+  await expect(first).toHaveAttribute('dir', 'rtl')
+  expect(await first.innerText()).toMatch(/[؀-ۿ]/)
+  const s = summary(page)
+  await expect(s.getByText('AI-generated')).toBeVisible({ timeout: 180_000 })
+  await s.getByRole('button', { name: 'فارسی' }).click()
+  await expect(s.getByText(/Machine-translated from English/)).toBeVisible({ timeout: 120_000 })
+  await expect(s.locator('[lang="fa"][dir="rtl"]')).toBeVisible()
+  console.log(`FA: ${await fa.innerText()}\nSUMMARY FA: ${await s.innerText()}`)
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), s.getByRole('button', { name: 'PDF report' }).click()])
+  const path = join(stateDir, 'report-fa.pdf')
+  await download.saveAs(path)
+  const { readFileSync } = await import('node:fs')
+  expect(readFileSync(path).subarray(0, 5).toString()).toBe('%PDF-')
 })

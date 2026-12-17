@@ -12,6 +12,7 @@ class TranscriptionResult:
 class ASR(Protocol):
     # In real mode the adapter must decode/validate the audio before returning.
     validates_audio: bool
+    # Optional: an ASR with `accepts_prompt = True` also receives prompt=<previous part's text>.
     def transcribe(self, audio: bytes, language: str, offset_ms: int, duration_ms: int) -> TranscriptionResult: ...
 
 class InvalidAudioError(Exception):
@@ -33,6 +34,7 @@ class TranslationOutput:
     provider: str | None = None
 
 class Translator(Protocol):
+    # Optional: a translator with `accepts_context = True` also receives context=<previous part's text>.
     def translate(self, text: str, source_language: str, target_language: str) -> "str | TranslationOutput": ...
 
 class Storage(Protocol):

@@ -48,6 +48,10 @@ class MeetingSummary(Base):
     provider: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     model: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    #: Structured insights (decisions, action items, ...) as JSON, with transcript sources.
+    insights_json: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    #: Why insights are missing although the summary was saved (e.g. AI_RATE_LIMITED).
+    insights_error: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now()
     )
